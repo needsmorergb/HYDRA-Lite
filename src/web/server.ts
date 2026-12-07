@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { ATTRIBUTION, ATTRIBUTION_URL } from '../coingecko/client.js';
+import { openExposure, paperCash } from '../account.js';
 import type { Ctx } from '../context.js';
 import { PAGE } from './page.js';
 
@@ -27,14 +28,13 @@ export function startWeb(ctx: Ctx): () => void {
   return () => server.close();
 }
 
-// ACCOUNT MATH: switch to src/account.ts (trader worker) at merge; this inline version is temporary.
 export function snapshot(ctx: Ctx) {
   const { store, cfg } = ctx;
   const positions = store.listPositions(undefined, 200);
   const open = positions.filter((p) => p.status === 'open');
   const closed = positions.filter((p) => p.status === 'closed');
-  const realized = closed.filter((p) => p.mode === 'paper').reduce((s, p) => s + (p.pnlUsd ?? 0), 0);
-  const openPaper = open.filter((p) => p.mode === 'paper').reduce((s, p) => s + p.sizeUsd, 0);
+  const cash = paperCash(store, cfg);
+  const openPaper = openExposure(store, 'paper');
   return {
     now: Date.now(),
     mode: cfg.REAL_TRADING ? 'real' : 'paper',
@@ -42,8 +42,8 @@ export function snapshot(ctx: Ctx) {
     model: cfg.LLM_MODEL,
     account: {
       startUsd: cfg.PAPER_START_USD,
-      realizedUsd: realized,
-      cashUsd: cfg.PAPER_START_USD + realized - openPaper,
+      realizedUsd: cash + openPaper - cfg.PAPER_START_USD,
+      cashUsd: cash,
       openUsd: openPaper,
       wins: closed.filter((p) => (p.pnlUsd ?? 0) > 0).length,
       losses: closed.filter((p) => (p.pnlUsd ?? 0) <= 0).length,
