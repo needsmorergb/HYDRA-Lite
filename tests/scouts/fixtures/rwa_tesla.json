@@ -1,0 +1,21 @@
+{
+ "id": "tesla",
+ "symbol": "tsla",
+ "name": "Tesla",
+ "asset_type": "stock",
+ "tokens": [
+  {
+   "id": "tesla-xstock",
+   "symbol": "tslax",
+   "name": "Tesla xStock",
+   "platforms": {
+    "solana": "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
+    "ethereum": "0x0000000000000000000000000000000000000001"
+   },
+   "issuer_details": {
+    "id": "backed",
+    "name": "Backed"
+   }
+  }
+ ]
+}

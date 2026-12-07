@@ -1,0 +1,894 @@
+[
+ {
+  "id": "binance_futures",
+  "name": "Binance (Futures)"
+ },
+ {
+  "id": "okex_swap",
+  "name": "OKX (Futures)"
+ },
+ {
+  "id": "hyperliquid",
+  "name": "Hyperliquid (Futures)"
+ },
+ {
+  "id": "gate_futures",
+  "name": "Gate (Futures)"
+ },
+ {
+  "id": "mxc_futures",
+  "name": "MEXC (Futures)"
+ },
+ {
+  "id": "weex-futures",
+  "name": "WEEX (Futures)"
+ },
+ {
+  "id": "coinw_futures",
+  "name": "CoinW (Futures)"
+ },
+ {
+  "id": "bybit",
+  "name": "Bybit (Futures)"
+ },
+ {
+  "id": "xt_derivatives",
+  "name": "XT.COM (Derivatives)"
+ },
+ {
+  "id": "kcex-futures",
+  "name": "KCEX (Futures)"
+ },
+ {
+  "id": "whitebit_futures",
+  "name": "WhiteBIT Futures"
+ },
+ {
+  "id": "orangex_futures",
+  "name": "OrangeX Futures"
+ },
+ {
+  "id": "tapbit-futures",
+  "name": "Tapbit (Futures)"
+ },
+ {
+  "id": "toobit_derivatives",
+  "name": "Toobit Futures"
+ },
+ {
+  "id": "bitget_futures",
+  "name": "Bitget Futures"
+ },
+ {
+  "id": "deribit",
+  "name": "Deribit"
+ },
+ {
+  "id": "bydfi-futures",
+  "name": "BYDFi (Futures)"
+ },
+ {
+  "id": "bingx_futures",
+  "name": "BingX (Futures)"
+ },
+ {
+  "id": "deepcoin_derivatives",
+  "name": "Deepcoin (Derivatives)"
+ },
+ {
+  "id": "coinup-futures",
+  "name": "CoinUp.io (Futures)"
+ },
+ {
+  "id": "kumex",
+  "name": "KuCoin Futures"
+ },
+ {
+  "id": "crypto_com_futures",
+  "name": "Crypto.com Exchange (Futures)"
+ },
+ {
+  "id": "bitrue_futures",
+  "name": "Bitrue (Futures)"
+ },
+ {
+  "id": "phemex_futures",
+  "name": "Phemex (Futures)"
+ },
+ {
+  "id": "evedex",
+  "name": "EVEDEX"
+ },
+ {
+  "id": "aster",
+  "name": "Aster (Futures)"
+ },
+ {
+  "id": "ourbit-futures",
+  "name": "Ourbit (Futures)"
+ },
+ {
+  "id": "bitfinex_futures",
+  "name": "Bitfinex (Futures)"
+ },
+ {
+  "id": "bitkan-futures",
+  "name": "BitKan (Futures)"
+ },
+ {
+  "id": "biconomy-futures",
+  "name": "Biconomy (Futures)"
+ },
+ {
+  "id": "variational-omni",
+  "name": "Variational Omni"
+ },
+ {
+  "id": "prime_xbt",
+  "name": "PrimeXBT"
+ },
+ {
+  "id": "bitunix_futures",
+  "name": "Bitunix Futures"
+ },
+ {
+  "id": "blofin",
+  "name": "BloFin (Futures)"
+ },
+ {
+  "id": "lighter",
+  "name": "Lighter"
+ },
+ {
+  "id": "kraken_futures",
+  "name": "Kraken (Futures)"
+ },
+ {
+  "id": "grvt_futures",
+  "name": "GRVT"
+ },
+ {
+  "id": "kalshi",
+  "name": "Kalshi"
+ },
+ {
+  "id": "edgex",
+  "name": "edgeX"
+ },
+ {
+  "id": "alphax-futures",
+  "name": "AlphaX (Futures)"
+ },
+ {
+  "id": "huobi_dm",
+  "name": "HTX Futures"
+ },
+ {
+  "id": "hotcoin-futures",
+  "name": "Hotcoin (Futures)"
+ },
+ {
+  "id": "lbank-futures",
+  "name": "LBank (Futures)"
+ },
+ {
+  "id": "robinhood-chain-lighter-futures",
+  "name": "Robinhood Chain Lighter (Futures)"
+ },
+ {
+  "id": "gmx-perpetuals-v2-solana",
+  "name": "GMX Perpetuals V2 (Solana)"
+ },
+ {
+  "id": "zoomex-futures",
+  "name": "Zoomex (Futures)"
+ },
+ {
+  "id": "antarctic",
+  "name": "Antarctic "
+ },
+ {
+  "id": "qfex",
+  "name": "QFEX"
+ },
+ {
+  "id": "io-trader",
+  "name": "IO Trader"
+ },
+ {
+  "id": "levex-futures",
+  "name": "LeveX (Futures)"
+ },
+ {
+  "id": "btse_futures",
+  "name": "BTSE (Futures)"
+ },
+ {
+  "id": "derive-futures",
+  "name": "Derive (Futures)"
+ },
+ {
+  "id": "arcus-futures",
+  "name": "Arcus (Futures)"
+ },
+ {
+  "id": "sodex-futures",
+  "name": "SoDEX (Futures)"
+ },
+ {
+  "id": "phoenix",
+  "name": "Phoenix"
+ },
+ {
+  "id": "bbx",
+  "name": "BBX"
+ },
+ {
+  "id": "xox",
+  "name": "XOX"
+ },
+ {
+  "id": "apex-omni",
+  "name": "ApeX Omni"
+ },
+ {
+  "id": "polymarket-perps",
+  "name": "Polymarket Perps"
+ },
+ {
+  "id": "ondo-perps",
+  "name": "Ondo Perps"
+ },
+ {
+  "id": "bitstamp-futures",
+  "name": "Bitstamp by Robinhood (Futures)"
+ },
+ {
+  "id": "pacifica",
+  "name": "Pacifica"
+ },
+ {
+  "id": "extended",
+  "name": "Extended"
+ },
+ {
+  "id": "gmx-perpetuals-v2-arbitrum",
+  "name": "GMX Perpetuals V2 (Arbitrum)"
+ },
+ {
+  "id": "backpack-futures",
+  "name": "Backpack (Futures)"
+ },
+ {
+  "id": "nado",
+  "name": "Nado"
+ },
+ {
+  "id": "risex",
+  "name": "RISEx"
+ },
+ {
+  "id": "orderly_network_derivatives_evm",
+  "name": "Orderly (Derivatives)"
+ },
+ {
+  "id": "niza-fun-futures",
+  "name": "Niza.fun (Futures)"
+ },
+ {
+  "id": "dydx_chain",
+  "name": "dYdX Chain"
+ },
+ {
+  "id": "globe_exchange_derivatives",
+  "name": "Globe (Derivatives)"
+ },
+ {
+  "id": "woo_network_futures",
+  "name": "WOO X (Futures)"
+ },
+ {
+  "id": "aqx_derivatives",
+  "name": "Flipster"
+ },
+ {
+  "id": "bullish-futures",
+  "name": "Bullish (Futures)"
+ },
+ {
+  "id": "paradex",
+  "name": "Paradex"
+ },
+ {
+  "id": "aevo",
+  "name": "Aevo"
+ },
+ {
+  "id": "bulk",
+  "name": "BULK"
+ },
+ {
+  "id": "gate-perp-dex",
+  "name": "Gate DEX"
+ },
+ {
+  "id": "bigone_futures",
+  "name": "BigONE Futures"
+ },
+ {
+  "id": "gtrade-arbitrum",
+  "name": "gTrade (Arbitrum)"
+ },
+ {
+  "id": "decibel",
+  "name": "Decibel"
+ },
+ {
+  "id": "katana-perps",
+  "name": "Katana Perps"
+ },
+ {
+  "id": "valr-futures",
+  "name": "VALR Futures"
+ },
+ {
+  "id": "strike-finance",
+  "name": "Strike Finance"
+ },
+ {
+  "id": "delta_futures",
+  "name": "Delta Exchange (Futures)"
+ },
+ {
+  "id": "synfutures",
+  "name": "SynFutures"
+ },
+ {
+  "id": "injective_futures",
+  "name": "Helix (Futures)"
+ },
+ {
+  "id": "gemini_derivatives",
+  "name": "Gemini Derivatives"
+ },
+ {
+  "id": "gmx-perpetuals-v2-avalanche",
+  "name": "GMX Perpetuals V2 (Avalanche)"
+ },
+ {
+  "id": "hashkey-global-futures",
+  "name": "HashKey Global (Futures)"
+ },
+ {
+  "id": "gtrade-base",
+  "name": "gTrade (Base)"
+ },
+ {
+  "id": "storm-trade",
+  "name": "Storm Trade"
+ },
+ {
+  "id": "hitbtc_derivatives",
+  "name": "HitBTC (Derivatives)"
+ },
+ {
+  "id": "synthetix-perps",
+  "name": "Synthetix"
+ },
+ {
+  "id": "ekiden",
+  "name": "Ekiden"
+ },
+ {
+  "id": "turboflow",
+  "name": "TurboFlow"
+ },
+ {
+  "id": "sparkdex-perps",
+  "name": "SparkDEX Perps"
+ },
+ {
+  "id": "gtrade-polygon",
+  "name": "gTrade (Polygon)"
+ },
+ {
+  "id": "dipcoin-futures",
+  "name": "Dipcoin (Futures)"
+ },
+ {
+  "id": "deriw",
+  "name": "DeriW"
+ },
+ {
+  "id": "margin-trade-futures",
+  "name": "Margin Trade (Futures)"
+ },
+ {
+  "id": "bitmex",
+  "name": "BitMEX (Derivative)"
+ },
+ {
+  "id": "bitflyer_futures",
+  "name": "Bitflyer (Futures)"
+ },
+ {
+  "id": "gmo_japan_futures",
+  "name": "GMO Coin Japan (Futures)"
+ },
+ {
+  "id": "ftx",
+  "name": "FTX (Derivatives)"
+ },
+ {
+  "id": "coinflex_futures",
+  "name": "CoinFLEX (Futures)"
+ },
+ {
+  "id": "cme_futures",
+  "name": "CME Group"
+ },
+ {
+  "id": "bitforex_futures",
+  "name": "Bitforex (Futures)"
+ },
+ {
+  "id": "jex_futures",
+  "name": "Binance JEX (Futures)"
+ },
+ {
+  "id": "bitz_futures",
+  "name": "BitZ (Futures)"
+ },
+ {
+  "id": "bibox_futures",
+  "name": "Bibox (Futures)"
+ },
+ {
+  "id": "bakkt",
+  "name": "Bakkt"
+ },
+ {
+  "id": "basefex",
+  "name": "BaseFEX"
+ },
+ {
+  "id": "fmex",
+  "name": "FMex"
+ },
+ {
+  "id": "hbtc_futures",
+  "name": "BHEX (Futures)"
+ },
+ {
+  "id": "hopex",
+  "name": "Hopex"
+ },
+ {
+  "id": "btcmex",
+  "name": "BTCMEX"
+ },
+ {
+  "id": "bitmax_futures",
+  "name": "AscendEX  (BitMax) (Futures)"
+ },
+ {
+  "id": "liquid_derivatives",
+  "name": "Liquid Perpetuals"
+ },
+ {
+  "id": "bitmart_futures",
+  "name": "Bitmart Futures"
+ },
+ {
+  "id": "biki_futures",
+  "name": "Biki (Futures)"
+ },
+ {
+  "id": "bithumb_futures",
+  "name": "Bithumb (Futures)"
+ },
+ {
+  "id": "zbg_futures",
+  "name": "ZBG Futures"
+ },
+ {
+  "id": "dydx_perpetual_l1",
+  "name": "dYdX Perpetual (L1)"
+ },
+ {
+  "id": "duedex",
+  "name": "DueDEX"
+ },
+ {
+  "id": "mcdex",
+  "name": "MCDEX (Arbitrum)"
+ },
+ {
+  "id": "cointiger_futures",
+  "name": "CoinTiger (Futures)"
+ },
+ {
+  "id": "mycoinstory",
+  "name": "MCS"
+ },
+ {
+  "id": "aax_futures",
+  "name": "AAX Futures"
+ },
+ {
+  "id": "poloniex_futures",
+  "name": "Poloniex Futures"
+ },
+ {
+  "id": "acdx_futures",
+  "name": "ACDX Futures"
+ },
+ {
+  "id": "bit_com_futures",
+  "name": "BIT (Futures)"
+ },
+ {
+  "id": "stormgain_futures",
+  "name": "Stormgain Futures"
+ },
+ {
+  "id": "c_trade",
+  "name": "C-Trade"
+ },
+ {
+  "id": "futureswap",
+  "name": "Futureswap"
+ },
+ {
+  "id": "alpha_five",
+  "name": "Alpha5"
+ },
+ {
+  "id": "perpetual_protocol",
+  "name": "Perpetual Protocol"
+ },
+ {
+  "id": "leverj",
+  "name": "Leverj"
+ },
+ {
+  "id": "equos_perpetual",
+  "name": "EQONEX (Perpetual)"
+ },
+ {
+  "id": "dydx_perpetual",
+  "name": "dYdX Perpetual (Ethereum)"
+ },
+ {
+  "id": "mcdex_bsc",
+  "name": "MCDEX (BSC)"
+ },
+ {
+  "id": "btcex_futures",
+  "name": "BTCEX (Futures)"
+ },
+ {
+  "id": "drift_protocol",
+  "name": "Drift Protocol"
+ },
+ {
+  "id": "coinex_futures",
+  "name": "CoinEx (Futures)"
+ },
+ {
+  "id": "powertrade_derivatives",
+  "name": "Powertrade (Derivatives)"
+ },
+ {
+  "id": "btcc_futures",
+  "name": "BTCC Futures"
+ },
+ {
+  "id": "zb_derivatives",
+  "name": "ZB (Derivatives)"
+ },
+ {
+  "id": "mango_markets_derivatives",
+  "name": "Mango Markets (Derivatives)"
+ },
+ {
+  "id": "apex_pro",
+  "name": "ApeX Pro"
+ },
+ {
+  "id": "fairdesk_derivatives",
+  "name": "Fairdesk Derivatives"
+ },
+ {
+  "id": "cointr_derivatives",
+  "name": "CoinTR Pro (Derivatives)"
+ },
+ {
+  "id": "gmx_arbitrum",
+  "name": "GMX Derivatives (Arbitrum)"
+ },
+ {
+  "id": "gmx_avalanche",
+  "name": "GMX Derivatives (Avalanche)"
+ },
+ {
+  "id": "opnx_derivatives",
+  "name": "OPNX Derivatives"
+ },
+ {
+  "id": "kwenta_derivatives",
+  "name": "Synthetix Exchange"
+ },
+ {
+  "id": "demex_derivatives",
+  "name": "Demex (Derivatives)"
+ },
+ {
+  "id": "coincall",
+  "name": "Coincall"
+ },
+ {
+  "id": "coincatch_derivatives",
+  "name": "CoinCatch Derivatives"
+ },
+ {
+  "id": "orderly_network_derivatives",
+  "name": "Orderly (Derivatives) (Near)"
+ },
+ {
+  "id": "bitvenus",
+  "name": "BVOX (Futures)"
+ },
+ {
+  "id": "coinbase_international_derivatives",
+  "name": "Coinbase International Exchange (Derivatives)"
+ },
+ {
+  "id": "mufex",
+  "name": "MUFEX"
+ },
+ {
+  "id": "bitmake_futures",
+  "name": "BitMake Futures"
+ },
+ {
+  "id": "fameex_futures",
+  "name": "FameEX Futures"
+ },
+ {
+  "id": "rabbitx",
+  "name": "RabbitX"
+ },
+ {
+  "id": "vertex-protocol",
+  "name": "Vertex Protocol"
+ },
+ {
+  "id": "vertex_protocol_derivatives",
+  "name": "Vertex Edge (Arbitrum)"
+ },
+ {
+  "id": "ktx_finance_bsc_derivatives",
+  "name": "KTX.Finance (BSC)"
+ },
+ {
+  "id": "ktx_finance_mantle_derivatives",
+  "name": "KTX.Finance (Mantle)"
+ },
+ {
+  "id": "holdstation-defutures",
+  "name": "Holdstation DeFutures"
+ },
+ {
+  "id": "kine-protocol-derivatives",
+  "name": "Kine Protocol (Derivatives)"
+ },
+ {
+  "id": "bullish_futures",
+  "name": "Bullish Futures (OLD)"
+ },
+ {
+  "id": "levana-perps-osmosis",
+  "name": "Levana Perps (Osmosis)"
+ },
+ {
+  "id": "polynomial-trade",
+  "name": "Polynomial Trade "
+ },
+ {
+  "id": "ktx_finance_arbitrum_derivatives",
+  "name": "KTX.Finance (Arbitrum)"
+ },
+ {
+  "id": "surf-protocol",
+  "name": "Surf Protocol"
+ },
+ {
+  "id": "ox-fun",
+  "name": "Quanto"
+ },
+ {
+  "id": "equation",
+  "name": "Equation"
+ },
+ {
+  "id": "dextoro",
+  "name": "DexToro Pro"
+ },
+ {
+  "id": "kiloex-opbnb",
+  "name": "KiloEx (opBnb)"
+ },
+ {
+  "id": "kiloex-bsc",
+  "name": "KiloEx (BSC)"
+ },
+ {
+  "id": "kiloex-manta-pacific",
+  "name": "KiloEx (Manta Pacific)"
+ },
+ {
+  "id": "blitz",
+  "name": "Blitz"
+ },
+ {
+  "id": "aboard-exchange",
+  "name": "Aboard Exchange"
+ },
+ {
+  "id": "zkera_finance",
+  "name": "zkEra Finance"
+ },
+ {
+  "id": "zkera-finance-telos",
+  "name": "zkEra Finance (Telos)"
+ },
+ {
+  "id": "zkera-finance-metis",
+  "name": "zkEra Finance (Metis)"
+ },
+ {
+  "id": "myx",
+  "name": "MYX"
+ },
+ {
+  "id": "vertex-edge-mantle",
+  "name": "Vertex Edge (Mantle)"
+ },
+ {
+  "id": "fwx-futures",
+  "name": "FWX (Futures) (Avalanche)"
+ },
+ {
+  "id": "vertex-edge-sei",
+  "name": "Vertex Edge (Sei)"
+ },
+ {
+  "id": "jojo-exchange-futures",
+  "name": "JOJO Exchange"
+ },
+ {
+  "id": "spherex",
+  "name": "SphereX"
+ },
+ {
+  "id": "fwx-futures-base",
+  "name": "FWX (Futures) (Base)"
+ },
+ {
+  "id": "defx",
+  "name": "Defx"
+ },
+ {
+  "id": "vertex-edge-base",
+  "name": "Vertex Edge (Base)"
+ },
+ {
+  "id": "ebi-xyz",
+  "name": "EBI.XYZ"
+ },
+ {
+  "id": "arkham_futures",
+  "name": "Arkham (Futures)"
+ },
+ {
+  "id": "vertex-edge-sonic",
+  "name": "Vertex Edge (Sonic)"
+ },
+ {
+  "id": "bluefin_futures",
+  "name": "Bluefin (Futures)"
+ },
+ {
+  "id": "vertex-edge-abstract",
+  "name": "Vertex Edge (Abstract)"
+ },
+ {
+  "id": "vest-exchange-futures",
+  "name": "Vest Exchange"
+ },
+ {
+  "id": "d8x-futures",
+  "name": "D8X (Berachain)"
+ },
+ {
+  "id": "myx-linea",
+  "name": "MYX (Linea)"
+ },
+ {
+  "id": "myx-bsc",
+  "name": "MYX (BSC)"
+ },
+ {
+  "id": "enclave-markets",
+  "name": "EnclaveX"
+ },
+ {
+  "id": "kiloex-base",
+  "name": "KiloEx (Base)"
+ },
+ {
+  "id": "dmex",
+  "name": "DMEX"
+ },
+ {
+  "id": "merkle_trade",
+  "name": "Merkle Trade"
+ },
+ {
+  "id": "ostium",
+  "name": "Ostium"
+ },
+ {
+  "id": "spacewhale",
+  "name": "SpaceWhale"
+ },
+ {
+  "id": "gmx-perpetuals-v2-botanix",
+  "name": "GMX Perpetuals V2 (Botanix)"
+ },
+ {
+  "id": "flash-trade",
+  "name": "Flash Trade"
+ },
+ {
+  "id": "navigator",
+  "name": "Navigator"
+ },
+ {
+  "id": "ln-exchange-futures",
+  "name": "LN Exchange (Futures)"
+ },
+ {
+  "id": "standx",
+  "name": "StandX"
+ },
+ {
+  "id": "sunperp",
+  "name": "Sunperp"
+ },
+ {
+  "id": "aivora-exchange-futures",
+  "name": "Aivora Exchange (Futures)"
+ },
+ {
+  "id": "monday-trade-perp-dex",
+  "name": "Monday Trade Perp DEX"
+ },
+ {
+  "id": "astros",
+  "name": "Astros"
+ },
+ {
+  "id": "overlay-protocol",
+  "name": "Overlay Protocol "
+ },
+ {
+  "id": "niza-fun",
+  "name": "Niza.fun"
+ },
+ {
+  "id": "rwaperp",
+  "name": "RWAperp"
+ }
+]

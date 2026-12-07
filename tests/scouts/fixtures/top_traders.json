@@ -1,0 +1,100 @@
+{
+ "data": {
+  "id": "solana_DKu9kykSfbN5LBfFXtNNDPaX35o4Fv6vJ9FKk7pZpump",
+  "type": "top_trader",
+  "attributes": {
+   "traders": [
+    {
+     "address": "9PHm2cYU8DhwBrbRsqqAjhW9uXVrNR1RaLsvo9oGVeaq",
+     "name": null,
+     "label": null,
+     "type": null,
+     "realized_pnl_usd": "3124.5",
+     "unrealized_pnl_usd": null,
+     "token_balance": null,
+     "average_buy_price_usd": "0.1",
+     "average_sell_price_usd": "0.2",
+     "total_buy_count": 5,
+     "total_sell_count": 6,
+     "total_buy_token_amount": "100",
+     "total_sell_token_amount": "90",
+     "total_buy_usd": "10",
+     "total_sell_usd": "12",
+     "explorer_url": "https://solscan.io/account/x"
+    },
+    {
+     "address": "9PHm2cYU8DhwBrbRsqqAjhW9uXVrNR1RaLsvo9oGVeaq",
+     "name": null,
+     "label": null,
+     "type": null,
+     "realized_pnl_usd": "88.1",
+     "unrealized_pnl_usd": null,
+     "token_balance": null,
+     "average_buy_price_usd": "0.1",
+     "average_sell_price_usd": "0.2",
+     "total_buy_count": 5,
+     "total_sell_count": 6,
+     "total_buy_token_amount": "100",
+     "total_sell_token_amount": "90",
+     "total_buy_usd": "10",
+     "total_sell_usd": "12",
+     "explorer_url": "https://solscan.io/account/x"
+    },
+    {
+     "address": "9PHm2cYU8DhwBrbRsqqAjhW9uXVrNR1RaLsvo9oGVeaq",
+     "name": null,
+     "label": null,
+     "type": null,
+     "realized_pnl_usd": "-45.0",
+     "unrealized_pnl_usd": null,
+     "token_balance": null,
+     "average_buy_price_usd": "0.1",
+     "average_sell_price_usd": "0.2",
+     "total_buy_count": 5,
+     "total_sell_count": 6,
+     "total_buy_token_amount": "100",
+     "total_sell_token_amount": "90",
+     "total_buy_usd": "10",
+     "total_sell_usd": "12",
+     "explorer_url": "https://solscan.io/account/x"
+    },
+    {
+     "address": "9PHm2cYU8DhwBrbRsqqAjhW9uXVrNR1RaLsvo9oGVeaq",
+     "name": null,
+     "label": null,
+     "type": null,
+     "realized_pnl_usd": "12.0",
+     "unrealized_pnl_usd": null,
+     "token_balance": null,
+     "average_buy_price_usd": "0.1",
+     "average_sell_price_usd": "0.2",
+     "total_buy_count": 5,
+     "total_sell_count": 6,
+     "total_buy_token_amount": "100",
+     "total_sell_token_amount": "90",
+     "total_buy_usd": "10",
+     "total_sell_usd": "12",
+     "explorer_url": "https://solscan.io/account/x"
+    },
+    {
+     "address": "9PHm2cYU8DhwBrbRsqqAjhW9uXVrNR1RaLsvo9oGVeaq",
+     "name": null,
+     "label": null,
+     "type": null,
+     "realized_pnl_usd": "-300.2",
+     "unrealized_pnl_usd": null,
+     "token_balance": null,
+     "average_buy_price_usd": "0.1",
+     "average_sell_price_usd": "0.2",
+     "total_buy_count": 5,
+     "total_sell_count": 6,
+     "total_buy_token_amount": "100",
+     "total_sell_token_amount": "90",
+     "total_buy_usd": "10",
+     "total_sell_usd": "12",
+     "explorer_url": "https://solscan.io/account/x"
+    }
+   ]
+  }
+ }
+}

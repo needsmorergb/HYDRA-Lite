@@ -1,7 +1,5 @@
-import type { Ctx } from '../context.js';
-// OWNER: scouts worker. Each function runs one tick and writes candidates through ctx.store.
-export async function spotDiscoveryTick(_ctx: Ctx): Promise<void> {}
-export async function spotVerifyTick(_ctx: Ctx): Promise<void> {}
-export async function stocksTick(_ctx: Ctx): Promise<void> {}
-export async function perpsTick(_ctx: Ctx): Promise<void> {}
+// Scouts: propose-only. They write candidates through ctx.store; they never trade or sign.
+export { spotDiscoveryTick, spotVerifyTick } from './spot.js';
+export { stocksTick } from './stocks.js';
+export { perpsTick } from './perps.js';
 export const SCOUT_INTERVALS_SEC = { spotDiscovery: 60, spotVerify: 20, stocks: 300, perps: 180 } as const;
