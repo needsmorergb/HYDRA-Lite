@@ -9,10 +9,13 @@ import type { AssetKind, Candidate, Position, Proposal } from '../types.js';
 import { askLlm, type Decision } from './llm.js';
 
 const KINDS: AssetKind[] = ['spot', 'stock', 'perp'];
-const TOP_N_PER_KIND = 8;
-const MAX_ENTRIES_PER_TICK = 3;
-const MAX_EXITS_PER_TICK = 5;
-const MIN_REASON_CHARS = 12;
+/** Per-tick limits of the trader (code constants, not env). */
+export const TRADER_LIMITS = {
+  topNPerKind: 8,
+  maxEntriesPerTick: 3,
+  maxExitsPerTick: 5,
+  minReasonChars: 12,
+} as const;
 
 /**
  * HYDRA tick: show the LLM verified candidates, open positions and the rails; take its decisions as data;
@@ -22,7 +25,7 @@ export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
   const { store, cfg } = ctx;
   const now = Date.now();
   const candidates: Candidate[] = KINDS.flatMap((kind) =>
-    store.listCandidates({ status: 'verified', kind, sinceMs: now - STALE_MS, limit: TOP_N_PER_KIND }),
+    store.listCandidates({ status: 'verified', kind, sinceMs: now - STALE_MS, limit: TRADER_LIMITS.topNPerKind }),
   );
   const open = store.listPositions('open', 1000);
   if (candidates.length === 0 && open.length === 0) return;
@@ -37,7 +40,7 @@ export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
       killSwitch: cfg.KILL_SWITCH,
       maxPositionUsd: cfg.MAX_POSITION_USD,
       maxOpenPositions: cfg.MAX_OPEN_POSITIONS,
-      maxEntriesPerTick: MAX_ENTRIES_PER_TICK,
+      maxEntriesPerTick: TRADER_LIMITS.maxEntriesPerTick,
       cashUsd: round(paperCash(store, cfg)),
       dailyLossLimitUsd: cfg.DAILY_LOSS_LIMIT_USD,
       stopLossPct: cfg.STOP_LOSS_PCT,
@@ -100,7 +103,7 @@ export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
       continue;
     }
     if (d.action === 'enter') {
-      if (entries >= MAX_ENTRIES_PER_TICK) {
+      if (entries >= TRADER_LIMITS.maxEntriesPerTick) {
         store.event('trader', 'dropped', { why: 'entry cap per tick', candidateId: d.candidateId ?? null });
         continue;
       }
@@ -112,7 +115,7 @@ export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
       entries++;
       await handleEntry(ctx, d, c, deps);
     } else {
-      if (exits >= MAX_EXITS_PER_TICK) continue;
+      if (exits >= TRADER_LIMITS.maxExitsPerTick) continue;
       const p = d.positionId ? byPosition.get(d.positionId) : undefined;
       if (!p) {
         store.event('trader', 'dropped', { why: 'unknown positionId', positionId: d.positionId ?? null });
@@ -209,5 +212,5 @@ async function handleExit(ctx: Ctx, d: Decision, p: Position, deps: ExecDeps): P
   await closePosition(ctx, p, `trader: ${d.reason}`.slice(0, 300), deps);
 }
 
-const hasEvidence = (reason: string) => reason.trim().length >= MIN_REASON_CHARS && /\d/.test(reason);
+const hasEvidence = (reason: string) => reason.trim().length >= TRADER_LIMITS.minReasonChars && /\d/.test(reason);
 const round = (n: number) => Math.round(n * 100) / 100;

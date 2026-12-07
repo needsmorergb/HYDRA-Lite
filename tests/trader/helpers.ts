@@ -1,4 +1,4 @@
-import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
+import { Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import { vi } from 'vitest';
 import { loadConfig, type Config } from '../../src/config.js';
 import { CoinGecko } from '../../src/coingecko/client.js';
@@ -108,11 +108,15 @@ export function pos(over: Partial<Position> = {}): Position {
 }
 
 /** A real, signed-able swap tx paying from `payer`, base64. */
-export function fakeSwapTx(payer: PublicKey): string {
+export function fakeSwapTx(payer: PublicKey, programId?: PublicKey): string {
+  const other = Keypair.generate().publicKey;
+  const ix = programId
+    ? new TransactionInstruction({ programId, keys: [{ pubkey: payer, isSigner: true, isWritable: true }], data: Buffer.from([1]) })
+    : SystemProgram.transfer({ fromPubkey: payer, toPubkey: other, lamports: 1 });
   const msg = new TransactionMessage({
     payerKey: payer,
     recentBlockhash: '11111111111111111111111111111111',
-    instructions: [SystemProgram.transfer({ fromPubkey: payer, toPubkey: Keypair.generate().publicKey, lamports: 1 })],
+    instructions: [ix],
   }).compileToV0Message();
   return Buffer.from(new VersionedTransaction(msg).serialize()).toString('base64');
 }

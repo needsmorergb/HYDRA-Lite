@@ -157,22 +157,64 @@ describe('trader tick', () => {
 describe('real mode', () => {
   const kp = Keypair.generate();
   const realCfg = { REAL_TRADING: 'true', SOLANA_KEYPAIR_PATH: '/unused.json', REAL_MAX_TRADE_USD: '10', REAL_DAILY_CAP_USD: '20' };
+  /** Fake wallet: balance moves only when a swap is "sent". */
+  const wallet = (buyReceives: bigint) => {
+    const w = { bal: 0n, sent: 0 };
+    return {
+      w,
+      deps: {
+        keypair: kp,
+        getBalance: async () => w.bal,
+        sendTx: async () => {
+          w.sent++;
+          if (w.sent === 1) w.bal += buyReceives;
+          return `SIG_${w.sent}`;
+        },
+      },
+    };
+  };
 
-  it('clamps to the real cap, signs with our key and records the signature (injected sender)', async () => {
+  it('clamps to the real cap, records the on-chain balance delta as qty, and sells min(qty, balance)', async () => {
     const { ctx, store, market } = setup(realCfg);
     market.swapTx = fakeSwapTx(kp.publicKey);
     store.upsertCandidate(cand());
     market.llmContent = llm([enter(`spot:${MINT}`, { sizeUsd: 50 })]);
-    const sent: unknown[] = [];
-    await traderTick(ctx, { keypair: kp, sendTx: async (tx) => (sent.push(tx), 'SIG_ENTRY') });
+    // quote would give 10_000_000 units (10 tokens at $1); the chain delivered 9_800_000 after slippage
+    const { w, deps } = wallet(9_800_000n);
+    await traderTick(ctx, deps);
     const [p] = store.listPositions('open');
-    expect(p).toMatchObject({ mode: 'real', sizeUsd: 10, entryTx: 'SIG_ENTRY' });
-    expect(sent).toHaveLength(1);
+    expect(p).toMatchObject({ mode: 'real', sizeUsd: 10, entryTx: 'SIG_1' });
+    expect(p!.qty).toBeCloseTo(9.8, 6);
+    expect(p!.entryPrice).toBeCloseTo(10 / 9.8, 6);
+    expect(store.recentEvents().find((e) => e.kind === 'real_buy_fill')?.body).toMatchObject({ source: 'onchain_balance_delta', received: '9800000' });
 
+    // wallet now holds less than the position says (e.g. 9.5): the sell must clamp
+    w.bal = 9_500_000n;
     market.cgPrice = 0.5;
     market.jupPrice = 0.5;
-    await exitTick(ctx, { keypair: kp, sendTx: async () => 'SIG_EXIT' });
-    expect(store.listPositions('closed')[0]).toMatchObject({ exitTx: 'SIG_EXIT', exitReason: 'stop_loss' });
+    await exitTick(ctx, deps);
+    const closed = store.listPositions('closed')[0]!;
+    expect(closed).toMatchObject({ exitTx: 'SIG_2', exitReason: 'stop_loss' });
+    expect(closed.exitPrice).toBeCloseTo(0.5, 6);
+    expect(store.recentEvents().find((e) => e.kind === 'real_sell_fill')?.body).toMatchObject({ sold: '9500000', onchainBalance: '9500000', clamped: true });
+  });
+
+  it('falls back to the quote amount (and says so) when the balance read fails', async () => {
+    const { ctx, store, market } = setup(realCfg);
+    market.swapTx = fakeSwapTx(kp.publicKey);
+    store.upsertCandidate(cand());
+    market.llmContent = llm([enter(`spot:${MINT}`, { sizeUsd: 10 })]);
+    let reads = 0;
+    await traderTick(ctx, {
+      keypair: kp,
+      sendTx: async () => 'S',
+      getBalance: async () => {
+        if (reads++ > 0) throw new Error('rpc lag');
+        return 0n;
+      },
+    });
+    expect(store.listPositions('open')[0]!.qty).toBeCloseTo(10, 6);
+    expect(store.recentEvents().find((e) => e.kind === 'real_buy_fill')?.body).toMatchObject({ source: 'quote_fallback' });
   });
 
   it('refuses to sign when the fee payer is not our key and records no position', async () => {
@@ -181,10 +223,22 @@ describe('real mode', () => {
     store.upsertCandidate(cand());
     market.llmContent = llm([enter(`spot:${MINT}`)]);
     const sendTx = vi.fn(async () => 'X');
-    await traderTick(ctx, { keypair: kp, sendTx });
+    await traderTick(ctx, { keypair: kp, sendTx, getBalance: async () => 0n });
     expect(sendTx).not.toHaveBeenCalled();
     expect(store.listPositions()).toHaveLength(0);
     expect(store.recentEvents().some((e) => e.kind === 'exec_failed')).toBe(true);
+  });
+
+  it('refuses to sign a tx that calls a program outside the allowlist', async () => {
+    const { ctx, store, market } = setup(realCfg);
+    market.swapTx = fakeSwapTx(kp.publicKey, Keypair.generate().publicKey);
+    store.upsertCandidate(cand());
+    market.llmContent = llm([enter(`spot:${MINT}`)]);
+    const sendTx = vi.fn(async () => 'X');
+    await traderTick(ctx, { keypair: kp, sendTx, getBalance: async () => 0n });
+    expect(sendTx).not.toHaveBeenCalled();
+    expect(store.listPositions()).toHaveLength(0);
+    expect(JSON.stringify(store.recentEvents().find((e) => e.kind === 'exec_failed')?.body)).toContain('allowlist');
   });
 
   it('a send error leaves no position; perps stay paper even with REAL_TRADING on', async () => {
@@ -193,7 +247,7 @@ describe('real mode', () => {
     store.upsertCandidate(cand());
     store.upsertCandidate(perpCand());
     market.llmContent = llm([enter(`spot:${MINT}`), enter('perp:SOL-PERP', { side: 'long', reason: 'price 100, volume 500000' })]);
-    await traderTick(ctx, { keypair: kp, sendTx: async () => { throw new Error('rpc down'); } });
+    await traderTick(ctx, { keypair: kp, getBalance: async () => 0n, sendTx: async () => { throw new Error('rpc down'); } });
     expect(store.listPositions('open').map((p) => [p.kind, p.mode])).toEqual([['perp', 'paper']]);
   });
 });
