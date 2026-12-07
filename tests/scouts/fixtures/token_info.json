@@ -1,0 +1,64 @@
+{
+ "data": {
+  "id": "solana_DKu9kykSfbN5LBfFXtNNDPaX35o4Fv6vJ9FKk7pZpump",
+  "type": "token",
+  "attributes": {
+   "address": "DKu9kykSfbN5LBfFXtNNDPaX35o4Fv6vJ9FKk7pZpump",
+   "name": "Ava AI",
+   "symbol": "AVA",
+   "decimals": 6,
+   "image_url": "https://coin-images.coingecko.com/coins/images/51935/large/7VZQ0qhB_400x400_%282%29.jpg?1732206907",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/51935/thumb/7VZQ0qhB_400x400_%282%29.jpg?1732206907",
+    "small": "https://coin-images.coingecko.com/coins/images/51935/small/7VZQ0qhB_400x400_%282%29.jpg?1732206907",
+    "large": "https://coin-images.coingecko.com/coins/images/51935/large/7VZQ0qhB_400x400_%282%29.jpg?1732206907"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "ava-ai",
+   "websites": [
+    "https://www.holoworld.com"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": "AvaAIonSol",
+   "twitter_handle": "AVA_holo",
+   "description": "Ava is the first AI Agent to be built on HoloworldAI.\n\n$AVA was initially launched by the community after Holoworld welcomed to the world, AVA the Holo AI intern. Since then, it has grown tremendously into a vibrant community.\n\nAs Holoworld progresses, @AVA_holo will be the primary AI agent IP for showcasing Holoworlds latest developments. From on-chain experiments to unreleased AI agent features, they will lean on Ava to demonstrate our vision and gather feedback from our community.",
+   "gt_score": 75.449512987013,
+   "gt_score_details": {
+    "pool": 88.571,
+    "transaction": 100.0,
+    "creation": 100.0,
+    "info": 100.0,
+    "holders": 81.25
+   },
+   "gt_verified": true,
+   "categories": [
+    "Pump Fun",
+    "Ai",
+    "Ai Agents"
+   ],
+   "gt_category_ids": [
+    "pump-fun",
+    "ai",
+    "ai-agents"
+   ],
+   "holders": {
+    "count": 47769,
+    "distribution_percentage": {
+     "top_10": "77.446",
+     "11_20": "8.1757",
+     "21_40": "5.5886",
+     "rest": "8.7897"
+    },
+    "last_updated": "2026-12-07T01:08:22Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "Be2yNye5zRqg9Yxgu8wenHocZ3ZkCM1UjSxtEvE3JnRb",
+   "developer_holding_percentage": "0.0"
+  }
+ }
+}
