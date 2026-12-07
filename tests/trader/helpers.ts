@@ -5,6 +5,7 @@ import { CoinGecko } from '../../src/coingecko/client.js';
 import type { Ctx } from '../../src/context.js';
 import { Store } from '../../src/db.js';
 import { clearDecimalsCache } from '../../src/exec/prices.js';
+import { resetDerivativesCache } from '../../src/scouts/derivatives.js';
 import type { Candidate, Position } from '../../src/types.js';
 
 export const MINT = 'So11111111111111111111111111111111111111112';
@@ -42,7 +43,7 @@ export function makeFetch(m: Market): typeof fetch {
       }
       if (path.includes('/onchain/networks/solana/tokens/')) return json({ data: { attributes: { decimals: m.decimals } } });
       if (path.endsWith('/derivatives')) {
-        return json(m.perpPrice === null ? [] : [{ market: 'Drift (Futures)', symbol: 'SOL-PERP', price: String(m.perpPrice) }]);
+        return json(m.perpPrice === null ? [] : [{ market: 'Drift Protocol', symbol: 'SOL-PERP', exchange_id: 'drift_protocol', price: String(m.perpPrice) }]);
       }
       return json({}, 404);
     }
@@ -76,6 +77,7 @@ export function makeCfg(over: Record<string, string> = {}): Config {
 
 export function setup(over: Record<string, string> = {}) {
   clearDecimalsCache();
+  resetDerivativesCache();
   const market = newMarket();
   const f = makeFetch(market);
   vi.stubGlobal('fetch', f);
@@ -96,7 +98,7 @@ export function cand(over: Partial<Candidate> = {}): Candidate {
 }
 
 export function perpCand(over: Partial<Candidate> = {}): Candidate {
-  return cand({ id: 'perp:SOL-PERP', kind: 'perp', symbol: 'SOL-PERP', name: 'SOL perp', mint: null, perpMarket: 'SOL-PERP@drift', priceUsd: 100, liquidityUsd: null, source: 'perps', evidence: [], ...over });
+  return cand({ id: 'perp:SOL-PERP', kind: 'perp', symbol: 'SOL-PERP', name: 'SOL perp', mint: null, perpMarket: 'SOL-PERP@drift_protocol', priceUsd: 100, liquidityUsd: null, source: 'perps', evidence: [], ...over });
 }
 
 export function pos(over: Partial<Position> = {}): Position {

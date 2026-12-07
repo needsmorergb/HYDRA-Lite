@@ -1,5 +1,6 @@
 import type { Ctx } from '../context.js';
 import type { Lane } from '../coingecko/client.js';
+import { getPerpTickers } from '../scouts/derivatives.js';
 
 /** Price reads from CoinGecko used by cage, executor and exits. Always through ctx.cg. */
 
@@ -25,29 +26,20 @@ export async function tokenPrices(ctx: Ctx, mints: string[], lane: Lane): Promis
   return out;
 }
 
-interface DerivativeTicker {
-  market?: string;
-  symbol?: string;
-  price?: string | number | null;
-}
-
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-
 /**
- * Current price for perp markets, keyed by the perpMarket id ("SYMBOL@market"). One /derivatives call covers all.
- * Matching: ticker.symbol equals the symbol part (ignoring punctuation/case) and, when a market part is given,
- * the ticker's exchange name contains it.
+ * Current price for perp markets, keyed by the perpMarket id the perps scout writes: "<ticker symbol>@<exchange_id>".
+ * Reads through getPerpTickers, the one /derivatives read (cached 60 s), so marks and scouting share a call.
  */
 export async function perpPrices(ctx: Ctx, markets: string[], lane: Lane): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (markets.length === 0) return out;
-  const list = await ctx.cg.get<DerivativeTicker[]>('/derivatives', {}, lane);
-  if (!Array.isArray(list)) return out;
+  const rows = await getPerpTickers(ctx, lane);
   for (const id of new Set(markets)) {
     const at = id.lastIndexOf('@');
-    const sym = norm(at >= 0 ? id.slice(0, at) : id);
-    const venue = at >= 0 ? norm(id.slice(at + 1)) : '';
-    const hit = list.find((t) => t.symbol && norm(t.symbol) === sym && (!venue || norm(t.market ?? '').includes(venue)));
+    if (at <= 0) continue;
+    const sym = id.slice(0, at);
+    const venue = id.slice(at + 1);
+    const hit = rows.find((t) => t.symbol === sym && t.exchange_id === venue);
     const n = hit?.price == null ? NaN : Number(hit.price);
     if (Number.isFinite(n) && n > 0) out.set(id, n);
   }

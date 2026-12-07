@@ -1,3 +1,4 @@
+import { resetDerivativesCache } from '../../src/scouts/derivatives.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkProposal } from '../../src/cage/index.js';
 import type { Candidate, Proposal } from '../../src/types.js';
@@ -123,6 +124,7 @@ describe('cage entry refusals', () => {
     const c = perpCand();
     expect(await checkProposal(ctx, prop(c, { side: 'short' }), c, 'paper')).toMatchObject({ allowed: true, code: 'ok' });
     market.perpPrice = null;
+    resetDerivativesCache(true); // marks share the scouts' 60 s /derivatives cache
     expect((await checkProposal(ctx, prop(c, { side: 'short' }), c, 'paper')).code).toBe('no_perp_price');
   });
 });

@@ -1,3 +1,4 @@
+import { resetDerivativesCache } from '../../src/scouts/derivatives.js';
 import { Keypair } from '@solana/web3.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paperCash } from '../../src/account.js';
@@ -100,6 +101,7 @@ describe('trader tick', () => {
     const { ctx, store, market } = setup();
     store.upsertCandidate(perpCand());
     market.perpPrice = 100;
+    resetDerivativesCache(true); // marks share the scouts' 60 s /derivatives cache
     market.llmContent = llm([enter('perp:SOL-PERP', { side: 'short', sizeUsd: 50, reason: 'funding 0.02, price 100, volume 500000' })]);
     await traderTick(ctx);
     const [p] = store.listPositions('open');
@@ -107,15 +109,18 @@ describe('trader tick', () => {
     expect(p!.qty).toBeCloseTo(0.5, 6);
 
     market.perpPrice = 120; // against the short: -20% -> stop
+    resetDerivativesCache(true); // marks share the scouts' 60 s /derivatives cache
     await exitTick(ctx);
     expect(store.listPositions('closed')[0]).toMatchObject({ exitReason: 'stop_loss' });
     expect(store.listPositions('closed')[0]!.pnlUsd).toBeCloseTo(-10, 6);
 
     store.upsertCandidate(perpCand({ updatedAt: Date.now() }));
     market.perpPrice = 100;
+    resetDerivativesCache(true); // marks share the scouts' 60 s /derivatives cache
     market.llmContent = llm([enter('perp:SOL-PERP', { side: 'short', sizeUsd: 50, reason: 'entry again at price 100, volume 500000' })]);
     await traderTick(ctx);
     market.perpPrice = 60; // 40% in favour of the short
+    resetDerivativesCache(true); // marks share the scouts' 60 s /derivatives cache
     await exitTick(ctx);
     const wins = store.listPositions('closed').filter((x) => x.exitReason === 'take_profit');
     expect(wins).toHaveLength(1);
