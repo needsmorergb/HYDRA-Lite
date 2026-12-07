@@ -1,0 +1,34 @@
+import { loadConfig } from './config.js';
+import { CoinGecko } from './coingecko/client.js';
+import { makeLog, type Ctx } from './context.js';
+import { Store } from './db.js';
+import { every } from './loop.js';
+import { exitTick } from './exits/index.js';
+import { perpsTick, SCOUT_INTERVALS_SEC, spotDiscoveryTick, spotVerifyTick, stocksTick } from './scouts/index.js';
+import { traderTick } from './trader/index.js';
+import { startWeb } from './web/server.js';
+
+const cfg = loadConfig();
+const store = new Store(cfg.DB_PATH);
+const ctx: Ctx = { cfg, store, cg: new CoinGecko(cfg, store), log: makeLog() };
+
+ctx.log('main', `Hydra-lite starting: mode=${cfg.REAL_TRADING ? 'REAL (capped)' : 'paper'} coingecko=${cfg.COINGECKO_API_TIER}`);
+
+const stops = [
+  every(ctx, 'exits', cfg.EXIT_INTERVAL_SEC, () => exitTick(ctx)),
+  every(ctx, 'spot-discovery', SCOUT_INTERVALS_SEC.spotDiscovery, () => spotDiscoveryTick(ctx)),
+  every(ctx, 'spot-verify', SCOUT_INTERVALS_SEC.spotVerify, () => spotVerifyTick(ctx)),
+  every(ctx, 'stocks', SCOUT_INTERVALS_SEC.stocks, () => stocksTick(ctx)),
+  every(ctx, 'perps', SCOUT_INTERVALS_SEC.perps, () => perpsTick(ctx)),
+  every(ctx, 'trader', cfg.TRADER_INTERVAL_SEC, () => traderTick(ctx)),
+  startWeb(ctx),
+];
+
+const shutdown = () => {
+  ctx.log('main', 'shutting down');
+  for (const s of stops) s();
+  ctx.cg.stop();
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
