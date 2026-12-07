@@ -1,0 +1,94 @@
+# HYDRA-lite
+
+A small autonomous trading swarm for Solana, driven by CoinGecko API data.
+**Scouts propose, an LLM trader (HYDRA) decides, and a deterministic risk cage gates every entry.** Exits always run.
+
+Built for the CoinGecko × Superteam **Long Tail** hackathon (Trading & Financial Markets track).
+
+> Paper trading by default. Paper fills are simulated at live Jupiter quotes and are not real trades.
+> An optional real-swap mode exists, off by default, capped per trade and per day.
+
+<!-- screenshots: docs/screenshot-*.png (added after the first live run) -->
+
+## What it does
+
+```
+             ┌─────────── CoinGecko API (one client, one shared rate budget) ───────────┐
+             │                                                                            │
+  spot scout team ── discovery ─► candidates (new) ─► verify ─► candidates (verified/rejected)
+  Tokenized Stocks scout ──────────────────────────────────────► candidates (verified)
+  perps scout ─────────────────────────────────────────────────► candidates (verified)
+                                                                     │
+                                         HYDRA trader (LLM) ◄────────┘  proposes enter / exit / skip,
+                                                │                        citing the numbers it used
+                                                ▼
+                                    risk cage (plain code, no LLM) ── refuses with a stable reason code
+                                                │ allowed
+                                                ▼
+                       executor: paper (Jupiter quote fill) │ real (signed Jupiter swap, capped)
+                                                │
+                                   exit watcher: stop-loss / take-profit / time stop
+```
+
+| Unit | Job |
+|---|---|
+| **Spot scout team** | Two workers sharing one candidate stream. *Discovery* reads trending pools, new pools and the pool megafilter. *Verify* screens each coin: GT score, mint and freeze authority, holder concentration, honeypot flag, top holders, profitable top traders, recent buy/sell flow. |
+| **Tokenized Stocks scout** | Finds tokenized stocks on Solana, prices them on-chain and compares them with the underlying stock price (premium / discount). |
+| **Perps scout** | Funding rate, open interest change and basis from CoinGecko derivatives tickers. Perps are paper-only. |
+| **HYDRA trader** | Any OpenAI-compatible model. Sees verified candidates with their evidence, open positions and the rails; returns JSON decisions with reasons. Decisions without numbers in their reason are dropped. |
+| **Risk cage** | Deterministic checks: kill switch, daily loss halt, max positions, position size and cash, liquidity, GT score, staleness, Jupiter buy route, **price gap between the Jupiter quote and CoinGecko's on-chain price**, sell route and round-trip impact. Every refusal is stored with its code. |
+| **Exit watcher** | Marks every open position from CoinGecko prices and closes on stop-loss, take-profit or time stop. Runs even when entries are blocked. |
+| **Dashboard** | `http://127.0.0.1:8787`: proposals next to cage verdicts, positions, candidates, P&L and CoinGecko call counts. |
+
+## Run it
+
+Needs Node 22.13+ and pnpm.
+
+```bash
+git clone https://github.com/needsmorergb/hydra-lite && cd hydra-lite
+pnpm install
+cp .env.example .env     # add COINGECKO_API_KEY and LLM_API_KEY
+pnpm start               # dashboard at http://127.0.0.1:8787
+```
+
+All settings are in `.env.example` and `src/config.ts`. State lives in one SQLite file (`data/hydra-lite.db`); delete it to start fresh.
+
+`pnpm test` runs the unit tests (no network, no keys).
+
+## How CoinGecko API is used
+
+CoinGecko is the only market-data source. Every call goes through one client (`src/coingecko/client.ts`) with one rate budget shared by all units; exits are served first, so open positions are never starved by scouting.
+
+| Endpoint | Used by | For |
+|---|---|---|
+| `/onchain/networks/solana/trending_pools`, `/new_pools` | spot discovery | finding candidates |
+| `/onchain/pools/megafilter` | spot discovery | liquidity / volume / GT score pre-filter |
+| `/onchain/networks/solana/tokens/{mint}/info` | spot verify | GT score, mint/freeze authority, holder split, honeypot flag |
+| `/onchain/networks/solana/tokens/{mint}/top_holders`, `/top_traders` | spot verify | concentration, profitable wallets in the coin |
+| `/onchain/networks/solana/pools/{pool}/trades` | spot verify | recent buy/sell flow |
+| `/rwas/list`, `/rwas/{id}` | Tokenized Stocks scout | stock → Solana token address, underlying price |
+| `/derivatives` | perps scout, executor, exits | funding, open interest, basis, perp marks |
+| `/onchain/simple/networks/solana/token_price/{mints}` | cage, exits | reference price for the price-gap check; position marks |
+| `/onchain/networks/solana/tokens/{mint}` | executor | token decimals |
+
+The dashboard shows today's call count per endpoint. Data by [CoinGecko API](https://www.coingecko.com/en/api).
+
+## How Solana is used
+
+- Every candidate is a Solana token (mint address) or a perp on a Solana-ecosystem asset; every coin shown links its full mint to Solscan.
+- Paper fills are priced from **live Jupiter quotes** (USDC ⇄ token), and the cage refuses a buy with no sell route back to USDC.
+- With `REAL_TRADING=true`, cage-approved spot entries and exits are real Jupiter swaps signed by a local keypair: the transaction's fee payer must be our key and every instruction's program must be on an allowlist before it is signed. Caps: `REAL_MAX_TRADE_USD` (≤ $100) per trade, `REAL_DAILY_CAP_USD` per day. Use a fresh wallet holding only what you are willing to lose.
+
+## Safety notes
+
+- The LLM never holds keys and never sets rails; rails are env settings read by plain code.
+- No key is ever committed: `.env` and keypair files are git-ignored.
+- This is experimental software, not financial advice.
+
+## Built during the hackathon
+
+Everything in this repository was written from 2026-12-06 onward for Long Tail. It is a new, separate codebase inspired by the design of HYDRA, the author's hosted trading agent; no code from that product is included.
+
+## License
+
+MIT
