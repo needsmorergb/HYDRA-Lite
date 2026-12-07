@@ -1,0 +1,122 @@
+import { Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
+import { vi } from 'vitest';
+import { loadConfig, type Config } from '../../src/config.js';
+import { CoinGecko } from '../../src/coingecko/client.js';
+import type { Ctx } from '../../src/context.js';
+import { Store } from '../../src/db.js';
+import { clearDecimalsCache } from '../../src/exec/prices.js';
+import type { Candidate, Position } from '../../src/types.js';
+
+export const MINT = 'So11111111111111111111111111111111111111112';
+export const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+
+/** Mutable market the fake network reads from. */
+export interface Market {
+  /** Reference price CoinGecko reports for MINT. */
+  cgPrice: number | null;
+  /** Price Jupiter quotes execute at (USD per token). */
+  jupPrice: number;
+  /** Fraction lost on the sell leg (liquidity impact). */
+  sellLoss: number;
+  buyRoute: boolean;
+  sellRoute: boolean;
+  decimals: number;
+  perpPrice: number | null;
+  llmContent: string | null;
+  llmCalls: number;
+  swapTx: string | null;
+}
+
+export function newMarket(): Market {
+  return { cgPrice: 1, jupPrice: 1, sellLoss: 0, buyRoute: true, sellRoute: true, decimals: 6, perpPrice: 100, llmContent: null, llmCalls: 0, swapTx: null };
+}
+
+export function makeFetch(m: Market): typeof fetch {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  return (async (input: URL | string | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    const path = url.pathname;
+    if (url.host.includes('coingecko.com')) {
+      if (path.includes('/onchain/simple/networks/solana/token_price/')) {
+        return json({ data: { attributes: { token_prices: m.cgPrice === null ? {} : { [MINT]: String(m.cgPrice) } } } });
+      }
+      if (path.includes('/onchain/networks/solana/tokens/')) return json({ data: { attributes: { decimals: m.decimals } } });
+      if (path.endsWith('/derivatives')) {
+        return json(m.perpPrice === null ? [] : [{ market: 'Drift (Futures)', symbol: 'SOL-PERP', price: String(m.perpPrice) }]);
+      }
+      return json({}, 404);
+    }
+    if (url.host === 'lite-api.jup.ag') {
+      if (path.endsWith('/quote')) {
+        const inMint = url.searchParams.get('inputMint');
+        const amount = Number(url.searchParams.get('amount'));
+        if (inMint === USDC) {
+          if (!m.buyRoute) return json({ error: 'no route' }, 400);
+          const tokens = amount / 1e6 / m.jupPrice;
+          return json({ inputMint: inMint, outputMint: MINT, inAmount: String(amount), outAmount: String(Math.floor(tokens * 10 ** m.decimals)) });
+        }
+        if (!m.sellRoute) return json({ error: 'no route' }, 400);
+        const usd = (amount / 10 ** m.decimals) * m.jupPrice * (1 - m.sellLoss);
+        return json({ inputMint: inMint, outputMint: USDC, inAmount: String(amount), outAmount: String(Math.floor(usd * 1e6)) });
+      }
+      if (path.endsWith('/swap')) return json({ swapTransaction: m.swapTx, lastValidBlockHeight: 123 });
+    }
+    if (path.endsWith('/chat/completions')) {
+      m.llmCalls++;
+      void init;
+      return json({ choices: [{ message: { content: m.llmContent ?? '' } }] });
+    }
+    return json({ error: `unrouted ${url.href}` }, 404);
+  }) as typeof fetch;
+}
+
+export function makeCfg(over: Record<string, string> = {}): Config {
+  return loadConfig({ COINGECKO_API_KEY: 'test', LLM_API_KEY: 'test', LLM_BASE_URL: 'https://llm.test/v1', ...over });
+}
+
+export function setup(over: Record<string, string> = {}) {
+  clearDecimalsCache();
+  const market = newMarket();
+  const f = makeFetch(market);
+  vi.stubGlobal('fetch', f);
+  const store = new Store(':memory:');
+  const cfg = makeCfg(over);
+  const ctx: Ctx = { cfg, store, cg: new CoinGecko(cfg, store, f), log: () => {} };
+  return { ctx, store, market, cfg };
+}
+
+export function cand(over: Partial<Candidate> = {}): Candidate {
+  const now = Date.now();
+  return {
+    id: `spot:${MINT}`, kind: 'spot', symbol: 'WSOL', name: 'Wrapped SOL', mint: MINT, pool: null, perpMarket: null,
+    priceUsd: 1, liquidityUsd: 100_000, volume24hUsd: 500_000, status: 'verified', rejectReason: null, score: 80,
+    evidence: [{ endpoint: '/onchain/networks/solana/tokens/{addr}/info', field: 'gt_score', value: 80 }],
+    source: 'spot-verify', firstSeenAt: now, updatedAt: now, ...over,
+  };
+}
+
+export function perpCand(over: Partial<Candidate> = {}): Candidate {
+  return cand({ id: 'perp:SOL-PERP', kind: 'perp', symbol: 'SOL-PERP', name: 'SOL perp', mint: null, perpMarket: 'SOL-PERP@drift', priceUsd: 100, liquidityUsd: null, source: 'perps', evidence: [], ...over });
+}
+
+export function pos(over: Partial<Position> = {}): Position {
+  return {
+    id: `p-${Math.random().toString(36).slice(2)}`, candidateId: `spot:${MINT}`, kind: 'spot', symbol: 'WSOL', mint: MINT, perpMarket: null,
+    side: 'long', mode: 'paper', sizeUsd: 50, qty: 50, entryPrice: 1, status: 'open', exitPrice: null, exitReason: null, pnlUsd: null,
+    entryTx: null, exitTx: null, openedAt: Date.now(), closedAt: null, ...over,
+  };
+}
+
+/** A real, signed-able swap tx paying from `payer`, base64. */
+export function fakeSwapTx(payer: PublicKey, programId?: PublicKey): string {
+  const other = Keypair.generate().publicKey;
+  const ix = programId
+    ? new TransactionInstruction({ programId, keys: [{ pubkey: payer, isSigner: true, isWritable: true }], data: Buffer.from([1]) })
+    : SystemProgram.transfer({ fromPubkey: payer, toPubkey: other, lamports: 1 });
+  const msg = new TransactionMessage({
+    payerKey: payer,
+    recentBlockhash: '11111111111111111111111111111111',
+    instructions: [ix],
+  }).compileToV0Message();
+  return Buffer.from(new VersionedTransaction(msg).serialize()).toString('base64');
+}
