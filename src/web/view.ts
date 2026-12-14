@@ -28,13 +28,22 @@ function markOf(p: Position, prices: Map<string, number> | undefined) {
   return { price, pnlUsd: pnlUsd(p, price), pnlPct: pnlPct(p, price) };
 }
 
+export interface ViewOpts {
+  /** Delay override. Only the server's founder-live gate passes 0; everything else gets DASHBOARD_DELAY_MIN. */
+  delayMin?: number;
+  /** The viewer may switch to live (private dashboard, founder authenticated). Drives the toggle only. */
+  founder?: boolean;
+}
+
 /**
- * The whole dashboard state as it stood at the watermark `asOf = now - DASHBOARD_DELAY_MIN`.
- * Every row it returns carries a time at or before `asOf`; later rows are filtered out, later changes are undone.
+ * The whole dashboard state as it stood at the watermark `asOf = now - delay` (DASHBOARD_DELAY_MIN unless the
+ * founder-live gate overrides it). Every row it returns carries a time at or before `asOf`; later rows are filtered
+ * out, later changes are undone.
  */
-export function dashboardView(deps: ViewDeps, now = Date.now()) {
+export function dashboardView(deps: ViewDeps, now = Date.now(), opts: ViewOpts = {}) {
   const { cfg, store, book } = deps;
-  const delayMs = cfg.DASHBOARD_DELAY_MIN * 60_000;
+  const delayMin = opts.delayMin ?? cfg.DASHBOARD_DELAY_MIN;
+  const delayMs = delayMin * 60_000;
   const asOf = now - delayMs;
   const start = cfg.PAPER_START_USD;
 
@@ -110,7 +119,9 @@ export function dashboardView(deps: ViewDeps, now = Date.now()) {
   return {
     now,
     asOf,
-    delayMin: cfg.DASHBOARD_DELAY_MIN,
+    delayMin,
+    live: delayMin === 0,
+    founder: opts.founder === true,
     mode: cfg.REAL_TRADING ? ('real' as const) : ('paper' as const),
     coingeckoTier: cfg.COINGECKO_API_TIER,
     model: cfg.LLM_MODEL,

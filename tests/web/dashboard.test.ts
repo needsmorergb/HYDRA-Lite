@@ -261,6 +261,58 @@ describe('dashboard access gate', () => {
     expect(((await r.json()) as { asOf: number }).asOf).toBe(AS_OF);
   });
 
+  type LiveBody = { asOf: number; delayMin: number; live: boolean; founder: boolean; open: { id: string }[] };
+  const FOUNDER = basic('founder', 'right-horse-battery');
+
+  it('founder live: private dashboard + founder auth + ?live=1 serves 0m delay, rows newer than 60m included', async () => {
+    const base = await serve({ DASHBOARD_PASSWORD: 'right-horse-battery' });
+    const r = await fetch(`${base}/api/state?live=1`, { headers: FOUNDER });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('private, no-store');
+    const b = (await r.json()) as LiveBody;
+    expect(b).toMatchObject({ asOf: NOW, delayMin: 0, live: true, founder: true });
+    expect(b.open.map((p) => p.id)).toContain('opened-after');
+  });
+
+  it('founder auth without ?live=1 (or any other value) stays 1h delayed, with the toggle offered', async () => {
+    const base = await serve({ DASHBOARD_PASSWORD: 'right-horse-battery' });
+    for (const q of ['', '?live=0', '?live=true', '?live=1&live=0', '?LIVE=1']) {
+      const b = (await (await fetch(`${base}/api/state${q}`, { headers: FOUNDER })).json()) as LiveBody;
+      expect(b).toMatchObject({ asOf: AS_OF, delayMin: 60, live: false, founder: true });
+    }
+  });
+
+  it('unauthenticated ?live=1 is still 401 and carries no data', async () => {
+    const base = await serve({ DASHBOARD_PASSWORD: 'right-horse-battery' });
+    for (const h of [{}, basic('founder', 'wrong')]) {
+      const r = await fetch(`${base}/api/state?live=1`, { headers: h });
+      expect(r.status).toBe(401);
+      expect(await r.text()).not.toContain('asOf');
+    }
+  });
+
+  it('DASHBOARD_PUBLIC=true hard-ignores ?live=1, even with founder credentials: no toggle, no row newer than 60m', async () => {
+    const base = await serve({ DASHBOARD_PUBLIC: 'true', DASHBOARD_PASSWORD: 'right-horse-battery' });
+    for (const h of [{}, FOUNDER]) {
+      const r = await fetch(`${base}/api/state?live=1`, { headers: h });
+      expect(r.status).toBe(200);
+      const b = (await r.json()) as LiveBody;
+      expect(b).toMatchObject({ asOf: AS_OF, delayMin: 60, live: false, founder: false });
+      expect(b.open.map((p) => p.id)).not.toContain('opened-after');
+      expect(timestamps(b).filter(([, t]) => t > AS_OF)).toEqual([]);
+      expect(JSON.stringify(b)).not.toContain(OTHER);
+    }
+  });
+
+  it('the page offers the toggle only through the payload, and live is asked for, never assumed', async () => {
+    const base = await serve({ DASHBOARD_PASSWORD: 'right-horse-battery' });
+    const html = await (await fetch(`${base}/?live=1`, { headers: FOUNDER })).text();
+    expect(html).toContain('id="seg" role="group" aria-label="Data delay" hidden');
+    expect(html).toContain('Live (Founder)');
+    expect(html).toContain('Founder live · 0m delay');
+    expect(html).toContain("$('seg').hidden=!s.founder");
+  });
+
   it('/healthz is open and carries no data; non-GET is refused', async () => {
     const base = await serve({ DASHBOARD_PASSWORD: 'right-horse-battery' });
     const h = await fetch(`${base}/healthz`);

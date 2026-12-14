@@ -26,6 +26,14 @@ export function authorized(req: Pick<IncomingMessage, 'headers'>, cfg: GateCfg):
   return userOk && passOk;
 }
 
+/**
+ * Founder live (0m delay) is possible only on a private, password-gated dashboard, and only for a request that
+ * already passed `authorized`. DASHBOARD_PUBLIC=true turns it off for everyone: `?live=1` is then ignored.
+ */
+export function founderLive(cfg: GateCfg): boolean {
+  return !cfg.DASHBOARD_PUBLIC && !!cfg.DASHBOARD_PASSWORD;
+}
+
 const HEADERS = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
@@ -54,7 +62,10 @@ export function dashboardHandler(deps: ViewDeps, now: () => number = Date.now): 
     const cache = deps.cfg.DASHBOARD_PUBLIC ? 'public, max-age=15' : 'private, no-store';
     if (url.pathname === '/api/state') {
       res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'cache-control': cache });
-      res.end(JSON.stringify(dashboardView(deps, now())));
+      const founder = founderLive(deps.cfg);
+      const asked = url.searchParams.getAll('live');
+      const live = founder && asked.length === 1 && asked[0] === '1';
+      res.end(JSON.stringify(dashboardView(deps, now(), { founder, ...(live ? { delayMin: 0 } : {}) })));
       return;
     }
     if (url.pathname === '/') {

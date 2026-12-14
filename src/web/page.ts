@@ -35,6 +35,16 @@ a{color:var(--acc);text-decoration:none}a:hover{color:#8BEBFF}
 .paper{background:linear-gradient(180deg,#FFD27A,#F7B955);color:#1A1204;box-shadow:0 0 16px rgba(247,185,85,.25)}.real{background:var(--loss);color:#1a0505}
 .delay{border:1px solid rgba(61,216,245,.45);color:var(--acc);background:var(--accbg)}
 .asof{font:12.5px/18px var(--mono);color:var(--mute)}
+.seg{display:inline-flex;padding:2px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.025);gap:2px}
+.seg[hidden],.pill[hidden]{display:none}
+.seg button{all:unset;cursor:pointer;padding:2px 11px;border-radius:999px;font:700 10.5px/20px var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);white-space:nowrap;transition:background .15s,color .15s,box-shadow .15s}
+.seg button:hover{color:var(--text)}
+.seg button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.seg button[aria-pressed="true"]{color:#04060A;background:linear-gradient(135deg,#3DD8F5,#2EE6A6);box-shadow:0 0 14px -2px rgba(61,216,245,.55)}
+.seg button[data-live="1"][aria-pressed="true"]{background:linear-gradient(135deg,#F7B955,#FF7A59);box-shadow:0 0 16px -2px rgba(247,140,85,.7)}
+.pill.flive{color:#FFD9A0;background:rgba(247,140,85,.12);border:1px solid rgba(247,140,85,.55);box-shadow:0 0 18px -4px rgba(247,140,85,.8)}
+.pill.flive .dot{background:#FF9F5A;box-shadow:0 0 0 0 rgba(255,159,90,.6)}
+body.islive .herocard{--tint:rgba(247,140,85,.22)}
 .livebox{display:inline-flex;align-items:center;gap:7px;padding:2px 10px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.02)}
 .dot{position:relative;width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--faint)}
 .dot.live{background:var(--gain);box-shadow:0 0 10px var(--gain)}.dot.live::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1.5px solid var(--gain);animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
@@ -148,7 +158,9 @@ footer p{margin:6px 0}
 <div class="bar" role="banner"><div class="in">
   <span class="brand"><span class="logo" aria-hidden="true"></span>Hydra-lite</span>
   <span id="mode" class="pill paper" title="Simulated trades. No real money. REAL_TRADING=false">Paper · no real money</span>
-  <span class="pill delay" title="Everything on this page is at least 60 minutes old. Live trades are not shown."><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3v3l2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span id="delaytxt">1h delayed</span></span>
+  <span class="pill delay" id="delaypill" title="Everything on this page is at least 60 minutes old. Live trades are not shown."><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 3v3l2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="hide-s">Public preview ·</span><span id="delaytxt">1h delayed</span></span>
+  <span class="pill flive" id="livebadge" hidden title="Founder-only view: real time, no delay. Never shown on the public dashboard."><span class="dot live" aria-hidden="true"></span>Founder live · 0m delay</span>
+  <div class="seg" id="seg" role="group" aria-label="Data delay" hidden><button type="button" data-live="0" aria-pressed="true">1h Delayed (Public)</button><button type="button" data-live="1" aria-pressed="false">Live (Founder)</button></div>
   <span class="asof" id="asof">As of … UTC</span>
   <span class="asof livebox" aria-live="polite"><span class="dot" id="dot"></span><span id="fresh"></span></span>
   <span class="grow"></span>
@@ -297,7 +309,7 @@ function chart(){const s=S,c=s.curve,start=s.account.startUsd;const W=640,H=240,
     '<filter id="eqglow" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'+
     '<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="rgba(148,163,184,.08)" stroke-width="3"/></pattern></defs>';
   for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="rgba(148,163,184,.08)"/><text x="'+(L-8)+'" y="'+(Y(v)+4)+'" fill="#566174" font-size="10" text-anchor="end" font-family="'+MONO+'">$'+v.toLocaleString('en-US',{maximumFractionDigits:0})+'</text>'}
-  if(x1>s.asOf+60e3){g+='<rect x="'+X(s.asOf)+'" y="'+T+'" width="'+(X(x1)-X(s.asOf))+'" height="'+(H-T-B)+'" fill="url(#hatch)"/>'+
+  if(s.delayMin>0&&x1>s.asOf+60e3){g+='<rect x="'+X(s.asOf)+'" y="'+T+'" width="'+(X(x1)-X(s.asOf))+'" height="'+(H-T-B)+'" fill="url(#hatch)"/>'+
     '<text x="'+((X(s.asOf)+X(x1))/2)+'" y="'+(T+14)+'" fill="#566174" font-size="10" text-anchor="middle">'+(s.run.ended?'':'not yet visible ('+s.delayMin+'m delay)')+'</text>'}
   for(let t=x0;t<=x1+1;t+=6*3600e3){g+='<text x="'+X(t)+'" y="'+(H-8)+'" fill="#566174" font-size="10" text-anchor="middle" font-family="'+MONO+'">'+hm(t)+'</text>'}
   g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(start)+'" y2="'+Y(start)+'" stroke="rgba(203,213,225,.35)" stroke-dasharray="3 5"/><text x="'+(W-R)+'" y="'+(Y(start)-5)+'" fill="#8B95A7" font-size="10" text-anchor="end">'+money(start,0)+' start</text>';
@@ -334,6 +346,8 @@ function chart(){const s=S,c=s.curve,start=s.account.startUsd;const W=640,H=240,
 
 function render(){const s=S,a=s.account;
   $('mode').className='pill '+(s.mode==='real'?'real':'paper');$('mode').textContent=s.mode==='real'?'Real money (capped)':'Paper · no real money';
+  $('seg').hidden=!s.founder;$('livebadge').hidden=!s.live;$('delaypill').hidden=s.live;document.body.classList.toggle('islive',s.live);
+  document.querySelectorAll('#seg button').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.live==='1')===s.live)));
   $('delaytxt').textContent=s.delayMin?(s.delayMin%60===0?s.delayMin/60+'h':s.delayMin+'m')+' delayed':'live';
   document.querySelectorAll('.delaymin').forEach(e=>e.textContent=s.delayMin);
   $('asof').textContent='As of '+utc(s.asOf)+(s.delayMin?' ('+($('delaytxt').textContent)+')':'');
@@ -343,7 +357,7 @@ function render(){const s=S,a=s.account;
     $('runbar').style.width=Math.min(100,100*(s.asOf-r.startedAt)/(r.endsAt-r.startedAt))+'%';
     $('runline').textContent=r.ended?'run complete':'hour '+h+' of '+r.hours}
   const eqd=a.equityUsd-a.startUsd;$('equity').textContent=money(a.equityUsd);$('equity').className='eq '+cls(eqd);
-  $('herocard').className='card c12 herocard tint-'+cls(eqd);$('delta').className='delta '+cls(eqd);$('wmdelay').textContent=$('delaytxt').textContent;
+  $('herocard').className='card c12 herocard tint-'+cls(eqd);$('delta').className='delta '+cls(eqd);$('wmdelay').textContent=s.live?'founder live · 0m delay':$('delaytxt').textContent;
   $('delta').innerHTML='<span class="'+cls(eqd)+'">'+pct(eqd*100/a.startUsd)+arrow(eqd)+'</span>';$('startcap').textContent=money(a.startUsd,0);
   $('basis').textContent=a.unrealizedUsd==null?'open positions at cost (no mark yet)':'open positions marked '+hm(a.markedAt)+' UTC'+(a.unmarked?' · '+a.unmarked+' at cost':'');
   const n=a.wins+a.losses,openN=s.open.length;
@@ -428,10 +442,11 @@ function learning(g){const sc=g.scorecard,P=g.progression,last=P.at(-1);
     :'<div class="empty">No lessons yet: the agent learns after 6 closed trades with a repeated pattern.</div>'}
 
 document.addEventListener('click',e=>{const c=e.target.closest('[data-copy]');if(c){copyText(c.dataset.copy).then(ok=>flash(c,ok));return}
+  const lv=e.target.closest('[data-live]');if(lv){setLive(lv.dataset.live==='1');return}
   const b=e.target.closest('[data-more]');if(b){showAll[b.dataset.more]=true;render()}});
 $('railsec').dataset.k='rails';
 $('copy').addEventListener('click',async()=>{if(!S)return;const a=S.account,r=S.run,h=r.startedAt?Math.min(r.hours,Math.floor((S.asOf-r.startedAt)/3600e3)+1):null;
-  const txt='Hydra-lite paper run'+(h?', hour '+h+'/'+r.hours:'')+': equity '+money(a.equityUsd)+' ('+pct((a.equityUsd-a.startUsd)*100/a.startUsd)+'), '+(S.lanes.spot.entered+S.lanes.stock.entered+S.lanes.perp.entered)+' trades, '+a.wins+'W/'+a.losses+'L, Cage refused '+(S.lanes.spot.refused+S.lanes.stock.refused+S.lanes.perp.refused)+'. Autonomous Solana long-tail agent on CoinGecko API data. 1h delayed. github.com/needsmorergb/HYDRA-Lite';
+  const txt='Hydra-lite paper run'+(h?', hour '+h+'/'+r.hours:'')+': equity '+money(a.equityUsd)+' ('+pct((a.equityUsd-a.startUsd)*100/a.startUsd)+'), '+(S.lanes.spot.entered+S.lanes.stock.entered+S.lanes.perp.entered)+' trades, '+a.wins+'W/'+a.losses+'L, Cage refused '+(S.lanes.spot.refused+S.lanes.stock.refused+S.lanes.perp.refused)+'. Autonomous Solana long-tail agent on CoinGecko API data. '+(S.live?'FOUNDER LIVE (0m delay, not public)':'1h delayed')+'. github.com/needsmorergb/HYDRA-Lite';
   flash($('copy'),await copyText(txt))});
 
 function freshness(){const b=$('banner'),dot=$('dot'),f=$('fresh');if(!S){f.textContent='loading…';return}
@@ -440,7 +455,11 @@ function freshness(){const b=$('banner'),dot=$('dot'),f=$('fresh');if(!S){f.text
     dot.className='dot '+(fails?'err':quiet!=null&&quiet>15?'quiet':'live');f.textContent=fails?'offline':quiet!=null&&quiet>15?'quiet '+Math.round(quiet)+'m':'running';
     if(lag>S.delayMin+15&&!fails){b.className='banner on warn';b.textContent='Delayed more than usual ('+Math.round(lag)+' min).'}}
   if(fails){b.className='banner on err';b.textContent='Couldn’t refresh. Showing data as of '+utc(S.asOf)+'. Retrying in 30s.'}else if(!(Date.now()-S.asOf>(S.delayMin+15)*60e3))b.className='banner'}
-async function load(){if(document.hidden)return;try{const r=await fetch('api/state',{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error(r.status);
-  S=await r.json();fails=0;lastOk=Date.now();render()}catch(e){fails++}freshness()}
+// Founder live is a request, never a client decision: the server serves it only on a private, authenticated dashboard.
+let LIVE=new URLSearchParams(location.search).get('live')==='1';
+function setLive(v){if(v===LIVE)return;LIVE=v;history.replaceState(null,'',v?'?live=1':location.pathname);load()}
+async function load(){if(document.hidden)return;const want=LIVE;try{const r=await fetch('api/state'+(want?'?live=1':''),{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw new Error(r.status);
+  const j=await r.json();if(want!==LIVE)return;S=j;fails=0;lastOk=Date.now();
+  if(LIVE&&!S.live){LIVE=false;history.replaceState(null,'',location.pathname)}render()}catch(e){fails++}freshness()}
 load();setInterval(load,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 </script></body></html>`;
