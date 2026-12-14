@@ -186,6 +186,22 @@ describe('pre-entry candle refresh', () => {
     expect(h.ctx.store.callsToday()).toContainEqual({ endpoint: COUNTED, calls: 2 });
   });
 
+  it('a scout rewriting the candidate keeps its candle rows, so the cage and the next tick still see them', async () => {
+    const h = makeHarness({ [OHLCV]: fixture('ohlcv') });
+    h.ctx.store.upsertCandidate(stock());
+    const t0 = Date.now();
+    await refreshCandles(h.ctx, [stock()], t0);
+    // the stocks scout writes the candidate again from its own data (no ohlcv rows)
+    h.ctx.store.upsertCandidate(stock({ score: 75, evidence: [{ endpoint: '/x', field: 'gt_score', value: 75 }], updatedAt: t0 + MIN }));
+    const after = h.ctx.store.getCandidate(`stock:${AVA}`)!;
+    expect(after.score).toBe(75);
+    expect(ev(after, 'gt_score')).toBe(75);
+    expect(ev(after, OHLCV_FIELDS.count)).toBe(24);
+    expect(after.evidence.filter((e) => e.field === OHLCV_FIELDS.count)).toHaveLength(1);
+    expect(await refreshCandles(h.ctx, [after], t0 + 2 * MIN)).toBe(0); // still fresh: no refetch
+    expect(h.calls).toHaveLength(1);
+  });
+
   it('an empty candle list (brand-new pool) is written as an explicit note, not a crash', async () => {
     const h = makeHarness({ [OHLCV]: { data: { attributes: { ohlcv_list: [] } } } });
     h.ctx.store.upsertCandidate(stock());

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { LearningRun, Lesson } from './learning/types.js';
+import { OHLCV_PREFIX } from './scouts/candles.js';
 import type { Candidate, CageVerdict, Position, Proposal } from './types.js';
 
 // One SQLite file holds everything. JSON columns keep the schema small.
@@ -54,7 +55,15 @@ export class Store {
   }
 
   // --- candidates -------------------------------------------------------
+  /**
+   * Scouts rewrite whole candidates; candle rows (`ohlcv.*`, written by the pre-entry candle check) are not theirs, so a
+   * rewrite that brings none keeps the stored ones. Their own `ohlcv.fetched_at` row still decides when they refresh.
+   */
   upsertCandidate(c: Candidate): void {
+    if (!c.evidence.some((e) => e.field.startsWith(OHLCV_PREFIX))) {
+      const kept = this.getCandidate(c.id)?.evidence.filter((e) => e.field.startsWith(OHLCV_PREFIX)) ?? [];
+      if (kept.length) c = { ...c, evidence: [...c.evidence, ...kept] };
+    }
     this.db
       .prepare(
         `INSERT INTO candidates (id, kind, status, source, score, updated_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)
