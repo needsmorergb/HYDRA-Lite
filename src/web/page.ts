@@ -134,6 +134,12 @@ footer p{margin:6px 0}
   <section class="card c7" aria-labelledby="h-closed"><h2 id="h-closed">Closed trades <b id="closedcount"></b></h2><div class="rows" id="closed"></div></section>
   <section class="card c5 api" aria-labelledby="h-api"><h2 id="h-api">CoinGecko API calls <b id="apitotal"></b></h2><div id="api"></div></section>
 
+  <section class="card c12" id="learn" aria-labelledby="h-learn"><h2 id="h-learn">Self-learning <b id="learnline"></b></h2>
+    <div class="hero"><div><div class="kpis" id="learnkpis"></div><p class="mute" style="font-size:13px;margin:12px 0 0">After every closed trade the agent compares winners with losers and writes evidence-cited lessons. Lessons can only make it more selective: they hide or refuse entries, never raise size, positions or loss limits.</p></div>
+    <div class="chart" id="learnchart"></div></div>
+    <div class="rows" id="lessons" style="margin-top:12px"></div>
+  </section>
+
   <section class="card c12" aria-labelledby="h-how">
     <h2 id="h-how">How it works</h2>
     <div class="steps">
@@ -180,7 +186,8 @@ const CODE={ok:'Approved',exit_ok:'Exit approved',max_positions:'Position limit 
   price_gap:'Price sources disagree',no_cash:'Not enough paper cash',kill_switch:'Kill switch on',not_verified:'Not past scout checks',
   bad_size:'Invalid size',no_such_position:'No such position',side_not_allowed:'Side not allowed',perp_not_real:'Perps are paper only',
   real_daily_cap:'Real-money daily cap hit',cage_error:'Cage check failed (refused)',mint_authority_unknown:"Can't verify token safety",
-  honeypot:'Honeypot risk',sell_impact:'Sell impact too high',no_sell_route:'No sell route',no_buy_route:'No buy route'};
+  honeypot:'Honeypot risk',sell_impact:'Sell impact too high',no_sell_route:'No sell route',no_buy_route:'No buy route',
+  cooldown:'Cooling down after exit (learned)',learned_block:'Blocked by a learned lesson'};
 const codeLabel=c=>CODE[c]||'';
 const exitChip=r=>{if(!r)return'';if(r==='stop_loss')return'<span class="chip sl">Stop-loss hit</span>';
   if(r==='take_profit')return'<span class="chip tp">Take-profit hit</span>';if(r==='time_stop'||r==='max_hold')return'<span class="chip">Time limit reached</span>';
@@ -302,6 +309,7 @@ function render(){const s=S,a=s.account;
     $('apitotal').textContent=int(c.total)+' calls on '+c.day+' (UTC) · '+s.coingeckoTier;const top=showAll.api?c.rows:c.rows.slice(0,6),mx=c.rows[0]?.calls||1;
     $('api').innerHTML='<div class="funnel">'+top.map(r=>'<div class="fr"><span class="lbl" title="'+esc(r.endpoint)+'">'+esc(r.endpoint.replace('/onchain/networks/solana','…/solana').replace('/onchain/simple/networks/solana','…/simple/solana'))+'</span><span class="n">'+int(r.calls)+'</span><span class="b"><i style="width:'+(100*r.calls/mx)+'%"></i></span></div>').join('')+'</div>'+
     '<div class="r2"><span>snapshot '+utc(c.at)+'</span><span>'+c.rows.length+' endpoints</span></div>'+(c.rows.length>6&&!showAll.api?'<div class="more"><button class="btn" data-more="api">All endpoints</button></div>':'')}
+  learning(s.learning);
   // how it works + rails
   const R=s.rails;$('model').textContent=s.model;$('model2').textContent=s.model;$('tier').textContent=s.coingeckoTier==='pro'?'Pro API':'Demo API';
   $('railsline').textContent='max '+money(R.maxPositionUsd,0)+' per position, max '+R.maxOpenPositions+' open, daily loss limit '+money(R.dailyLossLimitUsd,0)+', stop-loss '+R.stopLossPct+'%, take-profit '+R.takeProfitPct+'%, max hold '+R.maxHoldMin+'m';
@@ -312,6 +320,29 @@ function render(){const s=S,a=s.account;
     ['Scout rejections (spot)',int(L.spot.rejected)],['Trader skips',int(s.trader.skips)],['Malformed LLM outputs blocked',int(s.trader.invalidOutputs)],['Cage refusals',int(tot('refused'))]]
     .map(([k,v])=>'<tr><td>'+k+'</td><td class="n num">'+v+'</td></tr>').join('')+'</table>';
   if(openKeys.has('rails'))$('railsec').open=true}
+
+const SEV={block:['no','BLOCK'],avoid:['sl','AVOID'],prefer:['ok','PREFER']};
+function learning(g){const sc=g.scorecard,P=g.progression,last=P.at(-1);
+  $('learnline').textContent=g.reflectedAt?g.lessons.length+' active lessons · '+int(g.reflections)+' reflections · last '+utc(g.reflectedAt,S.asOf):'';
+  if(!g.reflectedAt&&!P.length){$('learnkpis').innerHTML='<div class="empty">No reflections before the watermark yet.</div>';$('learnchart').innerHTML='';$('lessons').innerHTML='';return}
+  const r10=last?last.last10WinRate:null,wr=last?last.winRate:null;
+  const k=[['Win rate',wr==null?'—':Math.round(wr*100)+'%',last?last.trades+' closed trades':''],
+    ['Last 10 win rate',r10==null?'—':Math.round(r10*100)+'%',r10!=null&&wr!=null?(r10>wr?'improving':r10<wr?'below average':'flat'):''],
+    ['Expectancy',last?signed(last.expectancyUsd):'—','per trade'],
+    ['Avg win / loss',sc?signed(sc.avgWinUsd)+' / '+signed(sc.avgLossUsd):'—',sc&&sc.profitFactor!=null?'profit factor '+sc.profitFactor:''],
+    ['Active lessons',int(g.lessons.length),g.lessons.filter(l=>l.severity==='block').length+' block · '+g.lessons.filter(l=>l.severity==='avoid').length+' avoid'],
+    ['Cooldown replay',g.cooldownReplay?int(g.cooldownReplay.blocked)+' re-entries':'—',g.cooldownReplay?'would have saved '+signed(-g.cooldownReplay.blockedPnlUsd):'']];
+  $('learnkpis').innerHTML=k.map(([a,b,c])=>'<div class="kpi"><div class="k">'+a+'</div><div class="v">'+esc(b)+'</div><div class="s">'+esc(c)+'</div></div>').join('');
+  if(P.length>1){const W=480,H=160,L=36,R=8,T=8,B=20,t0=P[0].t,t1=P.at(-1).t||t0+1,x=t=>L+(W-L-R)*(t-t0)/Math.max(1,t1-t0),y=v=>T+(H-T-B)*(1-v);
+    const line=(f,col,dash)=>'<polyline fill="none" stroke="'+col+'" stroke-width="2"'+(dash?' stroke-dasharray="4 3"':'')+' points="'+P.map(p=>x(p.t).toFixed(1)+','+y(f(p)).toFixed(1)).join(' ')+'"/>';
+    let g2=[0,.5,1].map(v=>'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#222935"/><text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="11" fill="#8B95A7">'+v*100+'%</text>').join('');
+    g2+=line(p=>p.winRate,'#7AA7FF')+line(p=>p.last10WinRate,'#34D399',true);
+    g2+='<text x="'+L+'" y="'+(H-4)+'" font-size="11" fill="#8B95A7">'+esc(utc(t0,S.asOf))+'</text><text x="'+(W-R)+'" y="'+(H-4)+'" text-anchor="end" font-size="11" fill="#8B95A7">'+esc(utc(t1,S.asOf))+'</text>';
+    $('learnchart').innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Win rate over closed trades"><title>Win rate progression</title>'+g2+'</svg><div class="legend"><span><span style="color:#7AA7FF">━</span> cumulative win rate</span><span><span style="color:#34D399">┅</span> last 10 trades</span></div>'}
+  else $('learnchart').innerHTML='';
+  $('lessons').innerHTML=g.lessons.length?g.lessons.map(l=>{const c=SEV[l.severity]||['','?'];
+    return'<div class="row"><div class="r1"><span class="chip '+c[0]+'">'+c[1]+'</span> <span class="chip k">'+esc(l.id)+'</span> <span class="chip">'+esc(l.market)+'</span></div><div class="r2"><span>'+esc(l.text)+'</span></div><div class="r2 faint"><span>evidence: '+l.trades+' trades · '+l.wins+'W/'+l.losses+'L · '+signed(l.pnlUsd)+'</span><span>since '+utc(l.createdAt,S.asOf)+'</span></div></div>'}).join('')
+    :'<div class="empty">No lessons yet: the agent learns after 6 closed trades with a repeated pattern.</div>'}
 
 document.addEventListener('click',e=>{const b=e.target.closest('[data-more]');if(b){showAll[b.dataset.more]=true;render()}});
 $('railsec').dataset.k='rails';

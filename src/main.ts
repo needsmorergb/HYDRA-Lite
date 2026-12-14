@@ -2,6 +2,7 @@ import { loadConfig } from './config.js';
 import { CoinGecko } from './coingecko/client.js';
 import { makeLog, type Ctx } from './context.js';
 import { Store } from './db.js';
+import { learningTick } from './learning/reflect.js';
 import { every } from './loop.js';
 import { exitTick } from './exits/index.js';
 import { perpsTick, SCOUT_INTERVALS_SEC, spotDiscoveryTick, spotVerifyTick, stocksTick } from './scouts/index.js';
@@ -22,6 +23,8 @@ const stops = [
   every(ctx, 'spot-verify', SCOUT_INTERVALS_SEC.spotVerify, () => spotVerifyTick(ctx)),
   every(ctx, 'stocks', SCOUT_INTERVALS_SEC.stocks, () => stocksTick(ctx)),
   every(ctx, 'perps', SCOUT_INTERVALS_SEC.perps, () => perpsTick(ctx)),
+  // Before the trader, so the first tick after a (re)start already has the backfilled lessons.
+  every(ctx, 'learning', cfg.LEARNING_INTERVAL_SEC, () => learningTick(ctx)),
   every(ctx, 'trader', cfg.TRADER_INTERVAL_SEC, () => traderTick(ctx)),
   every(ctx, 'dashboard-marks', cfg.DASHBOARD_MARK_SEC, () => recordSnapshot(ctx, book)),
   startWeb({ cfg, store, book, log: ctx.log }, cfg.DASHBOARD_HOST, cfg.PORT),

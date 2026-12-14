@@ -6,6 +6,12 @@ const bool = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
+/** Like `bool`, but on when unset: for safeguards that must be explicitly turned off. */
+const boolOn = z
+  .enum(['true', 'false', '1', '0', ''])
+  .optional()
+  .transform((v) => v === undefined || v === '' || v === 'true' || v === '1');
+
 const schema = z.object({
   // CoinGecko. `pro` = paid / hackathon Analyst key (pro-api.coingecko.com); `demo` = free key (api.coingecko.com).
   COINGECKO_API_KEY: z.string().min(1, 'COINGECKO_API_KEY is required (see .env.example)'),
@@ -41,6 +47,16 @@ const schema = z.object({
   TAKE_PROFIT_PCT: z.coerce.number().positive().default(30),
   MAX_HOLD_MIN: z.coerce.number().int().positive().default(240),
   EXIT_INTERVAL_SEC: z.coerce.number().int().positive().default(30),
+
+  // Self-learning. It can only make entries rarer: a per-coin cooldown after every exit, refusals for patterns that
+  // only ever lost, and a capped memory in the trader prompt. It never reads or changes the cage rails above.
+  LEARNING_GATE: boolOn,
+  LEARNING_MAX_LESSONS: z.coerce.number().int().min(1).max(20).default(8),
+  LEARNING_BLOCK_MIN_TRADES: z.coerce.number().int().min(3).default(4),
+  LEARNING_INTERVAL_SEC: z.coerce.number().int().positive().default(60),
+  COOLDOWN_MIN: z.coerce.number().nonnegative().default(30),
+  COOLDOWN_AFTER_LOSS_MIN: z.coerce.number().nonnegative().default(120),
+  COOLDOWN_LOSS_STREAK_MIN: z.coerce.number().nonnegative().default(360),
 
   // Optional real trading (spot only). Off unless REAL_TRADING=true AND a keypair path is set.
   REAL_TRADING: bool,

@@ -1,0 +1,345 @@
+import { positionsAt } from '../account.js';
+import type { Ctx } from '../context.js';
+import type { Store } from '../db.js';
+import { cooldownFor, describePredicate, EMPTY_METRICS, exitType, historyFeatures, matches, round } from './features.js';
+import type {
+  Bucket, CooldownReplay, EntryMetrics, LearningCfg, LearningRun, Lesson, LessonEvidence, NumericFeature, Predicate, Scorecard, TradeRecord,
+} from './types.js';
+
+/**
+ * Post-trade reflection. Deterministic and evidence-cited: every lesson names the closed trades behind it and the
+ * condition that groups them, so it can be checked by code and audited by a person. It reads closed trades and
+ * writes only the learning tables; it never reads or writes the cage rails.
+ */
+
+/** Reflection needs this many closed trades before it states any lesson. */
+export const MIN_TRADES_TO_LEARN = 6;
+/** A lesson needs this many trades in its group. */
+export const MIN_SUPPORT = 3;
+/** A pattern that covers most trades describes the market, not a mistake: groups above this share are skipped. */
+export const MAX_COVERAGE = 0.6;
+/** A coin at or under this win rate (over `LEARNING_BLOCK_MIN_TRADES`+ trades, net losing) is blocked, not just avoided. */
+export const COIN_BLOCK_WIN_RATE = 0.2;
+/** With no new close, reflect again after this long anyway (keeps the progression series moving). */
+/** A feature pattern (not a single coin) needs this many distinct coins before it may block rather than avoid. */
+export const BLOCK_MIN_COINS = 3;
+export const PERIODIC_MS = 30 * 60_000;
+
+const METRIC_FEATURES: (keyof EntryMetrics)[] = [
+  'h1BuySellRatio', 'h1ChangePct', 'gtScore', 'top10Pct', 'profitableTraders', 'recentBuySellUsdRatio', 'liquidityUsd', 'volume24hUsd', 'scoutScore',
+];
+/** History features use fixed, readable cut points; metrics use the data's own quantiles. */
+const FIXED_CUTS: Partial<Record<NumericFeature, number[]>> = {
+  reentryMin: [30, 60, 120, 240],
+  prevPnlUsd: [0],
+  priorLosses: [1, 2, 3],
+};
+const HISTORY_FEATURES = Object.keys(FIXED_CUTS) as NumericFeature[];
+
+// --- trades -------------------------------------------------------------
+
+/** Closed trades as of `asOf`, each with the features it had at entry (never anything learned after it opened). */
+export function tradeRecords(store: Store, asOf: number): TradeRecord[] {
+  const closed = positionsAt(store, asOf).filter((p) => p.status === 'closed' && p.closedAt != null && p.pnlUsd != null);
+  const snapshots = new Map<string, Partial<EntryMetrics>>();
+  for (const e of store.eventsOf('trader', 'entered', asOf)) {
+    const b = e.body as { positionId?: string; entryMetrics?: Partial<EntryMetrics> };
+    if (b.positionId && b.entryMetrics) snapshots.set(b.positionId, b.entryMetrics);
+  }
+  const verified = new Map<string, { at: number; gtScore?: number; top10?: number; profitable?: number; score?: number }[]>();
+  for (const e of store.eventsOf('spot-verify', 'verified', asOf)) {
+    const b = e.body as { id?: string; gtScore?: number; top10?: number; profitable?: number; score?: number };
+    if (!b.id) continue;
+    const list = verified.get(b.id) ?? [];
+    list.push({ at: e.at, ...b });
+    verified.set(b.id, list);
+  }
+
+  return closed
+    .sort((a, b) => (a.closedAt ?? 0) - (b.closedAt ?? 0))
+    .map((p) => {
+      const snap = snapshots.get(p.id);
+      let metrics: EntryMetrics = EMPTY_METRICS;
+      let metricsSource: TradeRecord['metricsSource'] = 'none';
+      if (snap) {
+        metrics = { ...EMPTY_METRICS, ...snap };
+        metricsSource = 'entry_snapshot';
+      } else {
+        // Trades from before entry snapshots existed: the scout's own verify event at or before the entry.
+        const v = (verified.get(p.candidateId) ?? []).filter((x) => x.at <= p.openedAt).at(-1);
+        if (v) {
+          metrics = { ...EMPTY_METRICS, gtScore: num(v.gtScore), top10Pct: num(v.top10), profitableTraders: num(v.profitable), scoutScore: num(v.score) };
+          metricsSource = 'verify_event';
+        }
+      }
+      const pnlUsd = p.pnlUsd ?? 0;
+      return {
+        id: p.id,
+        candidateId: p.candidateId,
+        symbol: p.symbol,
+        kind: p.kind,
+        sizeUsd: p.sizeUsd,
+        pnlUsd: round(pnlUsd, 4),
+        pnlPct: round((pnlUsd / p.sizeUsd) * 100, 2),
+        exit: exitType(p.exitReason),
+        openedAt: p.openedAt,
+        closedAt: p.closedAt!,
+        holdMin: Math.round((p.closedAt! - p.openedAt) / 60_000),
+        features: { ...metrics, ...historyFeatures(closed, p.candidateId, p.openedAt), candidateId: p.candidateId, kind: p.kind },
+        metricsSource,
+      };
+    });
+}
+
+// --- scorecard ----------------------------------------------------------
+
+const isWin = (t: { pnlUsd: number }) => t.pnlUsd > 0;
+
+function bucket(ts: TradeRecord[]): Bucket {
+  return { trades: ts.length, wins: ts.filter(isWin).length, pnlUsd: round(ts.reduce((s, t) => s + t.pnlUsd, 0)) };
+}
+
+function groupBy(ts: TradeRecord[], key: (t: TradeRecord) => string): Record<string, Bucket> {
+  const g = new Map<string, TradeRecord[]>();
+  for (const t of ts) g.set(key(t), [...(g.get(key(t)) ?? []), t]);
+  return Object.fromEntries([...g].map(([k, v]) => [k, bucket(v)]));
+}
+
+/** Rolling self-performance: win rate, average win vs loss, expectancy, P&L by market and exit type, streak. */
+export function scorecard(trades: TradeRecord[]): Scorecard {
+  const ts = [...trades].sort((a, b) => a.closedAt - b.closedAt);
+  const wins = ts.filter(isWin);
+  const losses = ts.filter((t) => !isWin(t));
+  const gross = (xs: TradeRecord[]) => xs.reduce((s, t) => s + t.pnlUsd, 0);
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+  let n = 0;
+  const lastResult = ts.length ? (isWin(ts.at(-1)!) ? 'win' : 'loss') : 'none';
+  for (let i = ts.length - 1; i >= 0 && (isWin(ts[i]!) ? 'win' : 'loss') === lastResult; i--) n++;
+  return {
+    trades: ts.length,
+    wins: wins.length,
+    losses: losses.length,
+    winRate: ts.length ? round(wins.length / ts.length, 4) : 0,
+    avgWinUsd: round(mean(wins.map((t) => t.pnlUsd))),
+    avgLossUsd: round(mean(losses.map((t) => t.pnlUsd))),
+    avgWinPct: round(mean(wins.map((t) => t.pnlPct))),
+    avgLossPct: round(mean(losses.map((t) => t.pnlPct))),
+    expectancyUsd: ts.length ? round(gross(ts) / ts.length, 3) : 0,
+    profitFactor: losses.length && gross(losses) !== 0 ? round(gross(wins) / Math.abs(gross(losses)), 2) : null,
+    realizedUsd: round(gross(ts)),
+    byKind: groupBy(ts, (t) => t.kind),
+    byExit: groupBy(ts, (t) => t.exit),
+    streak: { result: lastResult, n },
+    last10: bucket(ts.slice(-10)),
+  };
+}
+
+/** What the post-exit cooldown would have refused among trades already taken. */
+export function cooldownReplay(trades: TradeRecord[], cfg: LearningCfg): CooldownReplay {
+  const blocked = trades.filter((t) => cooldownFor(trades, t.candidateId, t.openedAt, cfg) !== null);
+  return { blocked: blocked.length, blockedWins: blocked.filter(isWin).length, blockedPnlUsd: round(blocked.reduce((s, t) => s + t.pnlUsd, 0)) };
+}
+
+// --- mining -------------------------------------------------------------
+
+interface Group {
+  predicate: Predicate;
+  members: TradeRecord[];
+}
+
+/** Cut points between the data's own quantiles (readable, 2 significant digits). */
+function quantileCuts(values: number[]): number[] {
+  const xs = [...new Set(values)].sort((a, b) => a - b);
+  if (xs.length < 2) return [];
+  const cuts = new Set<number>();
+  for (const q of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+    const i = Math.min(xs.length - 2, Math.max(0, Math.floor(q * (xs.length - 1))));
+    cuts.add(sig2((xs[i]! + xs[i + 1]!) / 2));
+  }
+  return [...cuts];
+}
+
+function candidateGroups(trades: TradeRecord[]): Group[] {
+  const groups: Group[] = [];
+  for (const feature of [...METRIC_FEATURES, ...HISTORY_FEATURES]) {
+    const known = trades.filter((t) => t.features[feature] != null);
+    if (known.length < MIN_SUPPORT) continue;
+    const cuts = FIXED_CUTS[feature] ?? quantileCuts(known.map((t) => t.features[feature] as number));
+    for (const value of cuts) {
+      for (const op of ['lt', 'gte'] as const) {
+        const predicate: Predicate = { feature, op, value };
+        groups.push({ predicate, members: known.filter((t) => matches(predicate, t.features)) });
+      }
+    }
+  }
+  const byCoin = new Map<string, TradeRecord[]>();
+  for (const t of trades) byCoin.set(t.candidateId, [...(byCoin.get(t.candidateId) ?? []), t]);
+  for (const [candidateId, members] of byCoin) groups.push({ predicate: { feature: 'candidateId', op: 'eq', value: candidateId }, members });
+  return groups;
+}
+
+/**
+ * Turns closed trades into at most `LEARNING_MAX_LESSONS` lessons: at most one anti-pattern and one rule per feature,
+ * one per repeat-losing coin, blocks first, then ranked by dollars explained. A feature pattern must span at least two coins (else it is
+ * that coin's lesson in disguise), and blocks only when it spans `BLOCK_MIN_COINS`. Pure: same trades, same lessons.
+ */
+export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number): Lesson[] {
+  if (trades.length < MIN_TRADES_TO_LEARN) return [];
+  const sc = scorecard(trades);
+  const baseline = { winRate: sc.winRate, avgPnlUsd: sc.expectancyUsd };
+  const best = new Map<string, Lesson>(); // one per feature (or per coin)
+
+  for (const g of candidateGroups(trades)) {
+    const n = g.members.length;
+    if (n < MIN_SUPPORT || n > trades.length * MAX_COVERAGE) continue;
+    const perCoin = g.predicate.feature === 'candidateId';
+    const coins = new Set(g.members.map((t) => t.candidateId)).size;
+    if (!perCoin && coins < 2) continue;
+    const wins = g.members.filter(isWin).length;
+    const losses = n - wins;
+    const pnl = g.members.reduce((s, t) => s + t.pnlUsd, 0);
+    const winRate = wins / n;
+    let kind: Lesson['kind'] | null = null;
+    let score = 0;
+    if (losses >= MIN_SUPPORT && pnl < 0 && winRate < baseline.winRate) {
+      kind = 'anti_pattern';
+      score = -pnl * (losses / n);
+    } else if (!perCoin && wins >= 2 && pnl > 0 && winRate >= 0.5 && winRate > baseline.winRate) {
+      kind = 'rule';
+      score = pnl * (wins / n);
+    }
+    if (!kind) continue;
+    const slot = perCoin ? `coin:${g.predicate.value}` : `${kind}:${g.predicate.feature}`;
+    const prev = best.get(slot);
+    if (prev && prev.score >= score) continue;
+    best.set(slot, lesson(g, kind, score, { wins, losses, pnl, baseline, coins }, cfg, now));
+  }
+  // Blocks first (they are the lessons the cage enforces), then by dollars explained.
+  const blockFirst = (l: Lesson) => (l.severity === 'block' ? 0 : 1);
+  return [...best.values()].sort((a, b) => blockFirst(a) - blockFirst(b) || b.score - a.score).slice(0, cfg.LEARNING_MAX_LESSONS);
+}
+
+function lesson(
+  g: Group,
+  kind: Lesson['kind'],
+  score: number,
+  s: { wins: number; losses: number; pnl: number; baseline: Lesson['baseline']; coins: number },
+  cfg: LearningCfg,
+  now: number,
+): Lesson {
+  const p = g.predicate;
+  const n = g.members.length;
+  const symbol = g.members[0]?.symbol;
+  const kinds = new Set(g.members.map((t) => t.kind));
+  const avgPct = g.members.reduce((x, t) => x + t.pnlPct, 0) / n;
+  const severity: Lesson['severity'] =
+    kind === 'rule'
+      ? 'prefer'
+      : n >= cfg.LEARNING_BLOCK_MIN_TRADES &&
+          (p.feature === 'candidateId' ? s.wins / n <= COIN_BLOCK_WIN_RATE : s.wins === 0 && s.coins >= BLOCK_MIN_COINS)
+        ? 'block'
+        : 'avoid';
+  const ordered = [...g.members].sort((a, b) => (kind === 'rule' ? b.pnlUsd - a.pnlUsd : a.pnlUsd - b.pnlUsd));
+  const examples = ordered.slice(0, 2).map((t) => `${t.symbol} ${signed(t.pnlPct)}% (${t.exit})`).join(', ');
+  const stats = `${s.wins}W/${s.losses}L, ${money(s.pnl)}, avg ${signed(round(avgPct, 1))}% vs ${Math.round(s.baseline.winRate * 100)}% win rate overall`;
+  const what = describePredicate(p, symbol);
+  const text =
+    kind === 'rule'
+      ? `Prefer ${what}: ${stats}. Best: ${examples}.`
+      : `${severity === 'block' ? 'Block' : 'Avoid'} ${what}: ${stats}. Worst: ${examples}.`;
+  const id = p.feature === 'candidateId' ? `AP:coin:${symbol ?? '?'}:${String(p.value).slice(-4)}` : `${kind === 'rule' ? 'R' : 'AP'}:${p.feature}`;
+  return {
+    id,
+    kind,
+    severity,
+    status: 'active',
+    market: kinds.size === 1 ? [...kinds][0]! : 'all',
+    text,
+    predicate: p,
+    tradeIds: g.members.map((t) => t.id).slice(0, 50),
+    evidence: ordered.slice(0, 6).map((t): LessonEvidence => ({
+      tradeId: t.id,
+      symbol: t.symbol,
+      kind: t.kind,
+      exit: t.exit,
+      pnlUsd: round(t.pnlUsd),
+      pnlPct: t.pnlPct,
+      openedAt: t.openedAt,
+      value: p.feature === 'candidateId' ? t.candidateId : t.features[p.feature],
+      entryMetrics: Object.fromEntries(Object.entries(t.features).filter(([k, v]) => v != null && k in EMPTY_METRICS)) as Partial<EntryMetrics>,
+    })),
+    trades: n,
+    wins: s.wins,
+    losses: s.losses,
+    pnlUsd: round(s.pnl),
+    avgPnlPct: round(avgPct),
+    baseline: { winRate: s.baseline.winRate, avgPnlUsd: s.baseline.avgPnlUsd },
+    score: round(score, 4),
+    createdAt: now,
+    updatedAt: now,
+    retiredAt: null,
+  };
+}
+
+// --- the loop -----------------------------------------------------------
+
+/** One reflection: rebuild lessons from every closed trade, keep their history, record the run. */
+export function reflect(store: Store, cfg: LearningCfg, now: number, trigger: LearningRun['trigger']): LearningRun {
+  const trades = tradeRecords(store, now);
+  const fresh = mine(trades, cfg, now);
+  const known = new Map(store.listLessons().map((l) => [l.id, l]));
+  const added: string[] = [];
+  const active: Lesson[] = [];
+  for (const l of fresh) {
+    const prev = known.get(l.id);
+    if (!prev || prev.status !== 'active') added.push(l.id);
+    const kept: Lesson = { ...l, createdAt: prev?.createdAt ?? now, updatedAt: now };
+    store.saveLesson(kept);
+    active.push(kept);
+  }
+  const retired: string[] = [];
+  const keep = new Set(fresh.map((l) => l.id));
+  for (const prev of known.values()) {
+    if (prev.status === 'active' && !keep.has(prev.id)) {
+      store.saveLesson({ ...prev, status: 'retired', retiredAt: now, updatedAt: now });
+      retired.push(prev.id);
+    }
+  }
+  const run: LearningRun = {
+    at: now,
+    trigger,
+    closedSeen: trades.length,
+    scorecard: scorecard(trades),
+    lessons: active,
+    added,
+    retired,
+    cooldownReplay: cooldownReplay(trades, cfg),
+  };
+  store.addLearningRun(run);
+  store.event('learning', 'reflected', { trigger, closedSeen: trades.length, active: active.length, added, retired });
+  return run;
+}
+
+/** Periodic runner body: backfill on first run, reflect after every new close, and every 30 min regardless. */
+export async function learningTick(ctx: Pick<Ctx, 'store' | 'cfg' | 'log'>, now = Date.now()): Promise<void> {
+  const last = ctx.store.lastLearningRun();
+  const closedSeen = positionsAt(ctx.store, now).filter((p) => p.status === 'closed').length;
+  const trigger: LearningRun['trigger'] | null = !last
+    ? 'backfill'
+    : closedSeen !== last.closedSeen
+      ? 'close'
+      : now - last.at >= PERIODIC_MS
+        ? 'periodic'
+        : null;
+  if (!trigger) return;
+  const run = reflect(ctx.store, ctx.cfg, now, trigger);
+  ctx.log('learning', `${trigger}: ${run.closedSeen} closed, ${run.lessons.length} lessons (+${run.added.length} -${run.retired.length})`);
+}
+
+const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+const signed = (x: number) => (x > 0 ? '+' : '') + x.toFixed(1);
+const money = (x: number) => (x < 0 ? '-$' : '+$') + Math.abs(x).toFixed(2);
+/** Two significant digits, so cut points read as 1.3 or 85k, not 1.2874. */
+function sig2(x: number): number {
+  return x === 0 ? 0 : Number(x.toPrecision(2));
+}

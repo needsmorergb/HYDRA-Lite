@@ -25,11 +25,13 @@ export interface Market {
   perpPrice: number | null;
   llmContent: string | null;
   llmCalls: number;
+  /** The last request body sent to the LLM (to inspect the prompt). */
+  llmBody: string | null;
   swapTx: string | null;
 }
 
 export function newMarket(): Market {
-  return { cgPrice: 1, jupPrice: 1, sellLoss: 0, buyRoute: true, sellRoute: true, decimals: 6, perpPrice: 100, llmContent: null, llmCalls: 0, swapTx: null };
+  return { cgPrice: 1, jupPrice: 1, sellLoss: 0, buyRoute: true, sellRoute: true, decimals: 6, perpPrice: 100, llmContent: null, llmCalls: 0, llmBody: null, swapTx: null };
 }
 
 export function makeFetch(m: Market): typeof fetch {
@@ -64,7 +66,7 @@ export function makeFetch(m: Market): typeof fetch {
     }
     if (path.endsWith('/chat/completions')) {
       m.llmCalls++;
-      void init;
+      m.llmBody = typeof init?.body === 'string' ? init.body : null;
       return json({ choices: [{ message: { content: m.llmContent ?? '' } }] });
     }
     return json({ error: `unrouted ${url.href}` }, 404);

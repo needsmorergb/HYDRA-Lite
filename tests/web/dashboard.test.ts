@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizePath } from '../../src/coingecko/client.js';
@@ -7,6 +10,8 @@ import { MarkBook } from '../../src/web/markbook.js';
 import { dashboardHandler } from '../../src/web/server.js';
 import { dashboardView } from '../../src/web/view.js';
 import type { Proposal } from '../../src/types.js';
+import { scorecard } from '../../src/learning/reflect.js';
+import type { Lesson } from '../../src/learning/types.js';
 import { cand, makeCfg, MINT, pos } from '../trader/helpers.js';
 
 const NOW = Date.parse('2026-12-14T18:00:00Z');
@@ -58,6 +63,20 @@ function seeded() {
   at(AS_OF + 1, () => store.event('spot-verify', 'verified', { mint: OTHER }));
   at(AS_OF + 30 * MIN, () => store.event('trader', 'skip', {}));
 
+  // Reflections: one before the watermark, one after it (which adds a lesson and retires nothing).
+  const lesson = (id: string, createdAt: number, updatedAt: number): Lesson => ({
+    id, kind: 'anti_pattern', severity: 'block', status: 'active', market: 'spot', text: `lesson ${id}`,
+    predicate: { feature: 'candidateId', op: 'eq', value: `spot:${MINT}` }, tradeIds: ['closed-before'], evidence: [],
+    trades: 4, wins: 0, losses: 4, pnlUsd: -12, avgPnlPct: -6, baseline: { winRate: 0.4, avgPnlUsd: 1 }, score: 12, createdAt, updatedAt, retiredAt: null,
+  });
+  const run = (at: number, lessons: Lesson[]) => ({
+    at, trigger: 'close' as const, closedSeen: lessons.length, scorecard: scorecard([]), lessons, added: [], retired: [],
+    cooldownReplay: { blocked: 0, blockedWins: 0, blockedPnlUsd: 0 },
+  });
+  store.addLearningRun(run(AS_OF - 10 * MIN, [lesson('AP:early', AS_OF - 10 * MIN, AS_OF - 10 * MIN)]));
+  store.addLearningRun(run(AS_OF + 5 * MIN, [lesson('AP:early', AS_OF - 10 * MIN, AS_OF + 5 * MIN), lesson('AP:late', AS_OF + 5 * MIN, AS_OF + 5 * MIN)]));
+  store.saveLesson(lesson('AP:late', AS_OF + 5 * MIN, AS_OF + 5 * MIN));
+
   // Mark and call snapshots.
   book.record(AS_OF - MIN, 2, new Map([['closed-after', 1.2], ['opened-at-boundary', 1.0]]), [{ endpoint: '/simple/price', calls: 3 }]);
   book.record(AS_OF + MIN, 3, new Map([['closed-after', 2.0], ['opened-at-boundary', 2.0], ['opened-after', 2.0]]), [{ endpoint: '/simple/price', calls: 10 }]);
@@ -70,7 +89,7 @@ function timestamps(v: unknown, path = '$', out: [string, number][] = []): [stri
   if (Array.isArray(v)) v.forEach((x, i) => timestamps(x, `${path}[${i}]`, out));
   else if (v && typeof v === 'object') {
     for (const [k, x] of Object.entries(v)) {
-      if (typeof x === 'number' && /^(at|t|createdAt|openedAt|closedAt|updatedAt|firstSeenAt|markedAt|firstSnapshotAt|startedAt)$/.test(k)) out.push([`${path}.${k}`, x]);
+      if (typeof x === 'number' && /^(at|t|createdAt|openedAt|closedAt|updatedAt|firstSeenAt|markedAt|firstSnapshotAt|startedAt|reflectedAt)$/.test(k)) out.push([`${path}.${k}`, x]);
       else timestamps(x, `${path}.${k}`, out);
     }
   }
@@ -123,6 +142,37 @@ describe('dashboard 1h delay filter', () => {
     const v = dashboardView(seeded(), NOW);
     const late = timestamps(v).filter(([, t]) => t > AS_OF);
     expect(late).toEqual([]);
+  });
+
+  it('shows only lessons and progression from reflections and closes at or before the watermark', () => {
+    const v = dashboardView(seeded(), NOW);
+    expect(v.learning.reflectedAt).toBe(AS_OF - 10 * MIN);
+    expect(v.learning.reflections).toBe(1);
+    expect(v.learning.lessons.map((l) => l.id)).toEqual(['AP:early']);
+    expect(v.learning.lessonCounts).toEqual([{ t: AS_OF - 10 * MIN, lessons: 1 }]);
+    expect(v.learning.progression).toEqual([{ t: AS_OF - 10 * MIN, trades: 1, winRate: 1, expectancyUsd: 5, last10WinRate: 1 }]);
+    const later = dashboardView(seeded(), NOW + 61 * MIN);
+    expect(later.learning.lessons.map((l) => l.id)).toEqual(['AP:early', 'AP:late']);
+    expect(later.learning.progression.map((p) => p.trades)).toEqual([1, 2]);
+  });
+
+  it('a read-only viewer on a DB from before self-learning shows no lessons instead of failing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hl-ro-'));
+    try {
+      const file = join(dir, 'old.db');
+      const old = new Store(file);
+      old.savePosition(pos({ id: 'closed-old', status: 'closed', openedAt: AS_OF - 90 * MIN, closedAt: AS_OF - 30 * MIN, pnlUsd: 2 }));
+      old.db.exec('DROP TABLE learning_runs; DROP TABLE learning_lessons;');
+      old.db.close();
+      const ro = new Store(file, { readOnly: true });
+      const v = dashboardView({ cfg: makeCfg({}), store: ro, book: new MarkBook(':memory:') }, NOW);
+      expect(v.learning.lessons).toEqual([]);
+      expect(v.learning.reflectedAt).toBeNull();
+      expect(v.learning.progression).toHaveLength(1);
+      ro.db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('a later clock reveals the rows once they are an hour old', () => {

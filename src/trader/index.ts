@@ -5,6 +5,8 @@ import type { Ctx } from '../context.js';
 import { createExecutor, type ExecDeps } from '../exec/index.js';
 import { closePosition } from '../exits/close.js';
 import { markPositions, pnlPct } from '../exits/marks.js';
+import { entryMetrics } from '../learning/features.js';
+import { traderMemory } from '../learning/memory.js';
 import type { AssetKind, Candidate, Position, Proposal } from '../types.js';
 import { askLlm, type Decision } from './llm.js';
 
@@ -24,9 +26,13 @@ export const TRADER_LIMITS = {
 export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
   const { store, cfg } = ctx;
   const now = Date.now();
-  const candidates: Candidate[] = KINDS.flatMap((kind) =>
+  const fresh: Candidate[] = KINDS.flatMap((kind) =>
     store.listCandidates({ status: 'verified', kind, sinceMs: now - STALE_MS, limit: TRADER_LIMITS.topNPerKind }),
   );
+  // Closed-loop memory: coins the cage would refuse (cooling down after an exit, or matching a block lesson) are not
+  // shown at all; the rest carry the lessons they match.
+  const memory = traderMemory(store, cfg, fresh, now);
+  const candidates = fresh.filter((c) => !memory.hidden.has(c.id));
   const open = store.listPositions('open', 1000);
   if (candidates.length === 0 && open.length === 0) return;
 
@@ -54,6 +60,7 @@ export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
       realizedTodayPaperUsd: round(realizedToday(store, 'paper')),
       realizedTodayRealUsd: round(realizedToday(store, 'real')),
     },
+    learning: memory.learning,
     candidates: candidates.map((c) => ({
       id: c.id,
       kind: c.kind,
@@ -67,6 +74,7 @@ export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
       scoutScore: c.score,
       ageSec: Math.round((now - c.updatedAt) / 1000),
       evidence: c.evidence.map((e) => ({ field: e.field, value: e.value, endpoint: e.endpoint })),
+      ...(memory.tags.has(c.id) ? { learned: memory.tags.get(c.id) } : {}),
     })),
     positions: open.map((p) => {
       const mark = marks.get(p.id) ?? null;
@@ -181,6 +189,8 @@ async function handleEntry(ctx: Ctx, d: Decision, c: Candidate, deps: ExecDeps):
     store.event('trader', 'entered', {
       positionId: pos.id, candidateId: c.id, symbol: c.symbol, mint: c.mint, side: pos.side, mode,
       sizeUsd: pos.sizeUsd, price: pos.entryPrice, tx: fill.tx, reason: d.reason,
+      // What the coin looked like at entry, so reflection learns from entry-time numbers, not later ones.
+      entryMetrics: entryMetrics(c),
     });
   } catch (err) {
     // No position is recorded when the fill fails.

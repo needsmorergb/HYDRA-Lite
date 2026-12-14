@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { LearningRun, Lesson } from './learning/types.js';
 import type { Candidate, CageVerdict, Position, Proposal } from './types.js';
 
 // One SQLite file holds everything. JSON columns keep the schema small.
@@ -26,6 +27,15 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS api_calls (
   day TEXT NOT NULL, endpoint TEXT NOT NULL, calls INTEGER NOT NULL, PRIMARY KEY (day, endpoint)
 );
+CREATE TABLE IF NOT EXISTS learning_lessons (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  retired_at INTEGER, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS learning_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, trigger TEXT NOT NULL, closed_seen INTEGER NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS learning_runs_at ON learning_runs(at);
+CREATE INDEX IF NOT EXISTS events_kind ON events(unit, kind, at);
 `;
 
 export class Store {
@@ -150,6 +160,66 @@ export class Store {
       .prepare(`SELECT kind, COUNT(*) AS n FROM candidates WHERE json_extract(body, '$.firstSeenAt') <= ? GROUP BY kind`)
       .all(asOf) as { kind: string; n: number }[];
     return Object.fromEntries(rows.map((r) => [r.kind, r.n]));
+  }
+
+  /** Events of one unit/kind written at or before `asOf`, oldest first. */
+  eventsOf(unit: string, kind: string, asOf = Number.MAX_SAFE_INTEGER): { at: number; body: unknown }[] {
+    const rows = this.db.prepare('SELECT at, body FROM events WHERE unit = ? AND kind = ? AND at <= ? ORDER BY id').all(unit, kind, asOf) as {
+      at: number;
+      body: string;
+    }[];
+    return rows.map((r) => ({ at: r.at, body: JSON.parse(r.body) }));
+  }
+
+  // --- learning (lessons + reflection runs) ----------------------------
+  saveLesson(l: Lesson): void {
+    this.db
+      .prepare(
+        `INSERT INTO learning_lessons (id, kind, status, created_at, updated_at, retired_at, body) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, status=excluded.status, updated_at=excluded.updated_at,
+           retired_at=excluded.retired_at, body=excluded.body`,
+      )
+      .run(l.id, l.kind, l.status, l.createdAt, l.updatedAt, l.retiredAt, JSON.stringify(l));
+  }
+
+  /** False only for a read-only viewer on a DB written by a build from before self-learning: its reads return empty. */
+  private hasLearning(): boolean {
+    return this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'learning_runs'").get() !== undefined;
+  }
+
+  listLessons(status?: Lesson['status']): Lesson[] {
+    if (!this.hasLearning()) return [];
+    const rows = (
+      status
+        ? this.db.prepare('SELECT body FROM learning_lessons WHERE status = ? ORDER BY updated_at DESC').all(status)
+        : this.db.prepare('SELECT body FROM learning_lessons ORDER BY updated_at DESC').all()
+    ) as { body: string }[];
+    return rows.map((r) => JSON.parse(r.body) as Lesson).sort((a, b) => b.score - a.score);
+  }
+
+  addLearningRun(r: LearningRun): void {
+    this.db
+      .prepare('INSERT INTO learning_runs (at, trigger, closed_seen, body) VALUES (?, ?, ?, ?)')
+      .run(r.at, r.trigger, r.closedSeen, JSON.stringify(r));
+  }
+
+  /** The newest reflection at or before `asOf`, or null. */
+  lastLearningRun(asOf = Number.MAX_SAFE_INTEGER): LearningRun | null {
+    if (!this.hasLearning()) return null;
+    const row = this.db.prepare('SELECT id, body FROM learning_runs WHERE at <= ? ORDER BY at DESC, id DESC LIMIT 1').get(asOf) as
+      | { id: number; body: string }
+      | undefined;
+    return row ? { ...(JSON.parse(row.body) as LearningRun), id: row.id } : null;
+  }
+
+  /** Reflections at or before `asOf`, oldest first (for the progression chart). */
+  learningRuns(asOf = Number.MAX_SAFE_INTEGER, limit = 2000): LearningRun[] {
+    if (!this.hasLearning()) return [];
+    const rows = this.db.prepare('SELECT id, body FROM learning_runs WHERE at <= ? ORDER BY at DESC, id DESC LIMIT ?').all(asOf, limit) as {
+      id: number;
+      body: string;
+    }[];
+    return rows.map((r) => ({ ...(JSON.parse(r.body) as LearningRun), id: r.id })).reverse();
   }
 
   // --- CoinGecko call accounting ---------------------------------------

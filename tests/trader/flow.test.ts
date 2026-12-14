@@ -98,7 +98,8 @@ describe('trader tick', () => {
   });
 
   it('short perp: P&L sign is inverted, entry fills at the derivatives price', async () => {
-    const { ctx, store, market } = setup();
+    // The re-entry right after the stop is what the post-exit cooldown refuses; this test is about P&L sign, so it is off.
+    const { ctx, store, market } = setup({ COOLDOWN_MIN: '0', COOLDOWN_AFTER_LOSS_MIN: '0', COOLDOWN_LOSS_STREAK_MIN: '0' });
     store.upsertCandidate(perpCand());
     market.perpPrice = 100;
     resetDerivativesCache(true); // marks share the scouts' 60 s /derivatives cache

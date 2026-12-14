@@ -2,14 +2,16 @@ import { openExposure, paperCash, realizedToday, realSpentToday } from '../accou
 import type { Ctx } from '../context.js';
 import { jupQuote, USDC_DECIMALS, USDC_MINT, usdToUnits } from '../exec/jupiter.js';
 import { perpPrices, tokenDecimals, tokenPrices } from '../exec/prices.js';
+import { selectivityCheck } from '../learning/gate.js';
 import type { Candidate, CageVerdict, Mode, Proposal } from '../types.js';
 
 /**
  * The risk cage. Deterministic: the LLM proposes, this code decides. Every refusal has a stable code.
  *
  * Entry codes: kill_switch, daily_loss, bad_size, not_verified, stale_candidate, side_not_allowed, already_open,
- * max_positions, low_liquidity, low_gt_score, perp_not_real, real_daily_cap, no_cash, no_mint, no_reference_price,
- * no_buy_route, price_gap, no_sell_route, sell_impact, no_perp_price. Allowed: ok.
+ * max_positions, low_liquidity, low_gt_score, perp_not_real, real_daily_cap, no_cash, cooldown, learned_block, no_mint,
+ * no_reference_price, no_buy_route, price_gap, no_sell_route, sell_impact, no_perp_price. Allowed: ok.
+ * cooldown and learned_block come from the learning gate: it runs after every rail above and can only add a refusal.
  * Exit codes: exit_ok, no_such_position.
  */
 
@@ -69,6 +71,10 @@ export async function checkProposal(ctx: Ctx, proposal: Proposal, candidate: Can
     const cash = mode === 'paper' ? paperCash(store, cfg) : NaN;
     return deny(proposal, 'no_cash', `size after caps ${size.toFixed(2)} USD < ${MIN_TRADE_USD} (cash ${cash.toFixed(2)}, exposure ${openExposure(store, mode).toFixed(2)})`);
   }
+
+  // Learning may only refuse (never approve, never resize). Before the price checks so a refused entry costs no quotes.
+  const learned = selectivityCheck(store, cfg, candidate);
+  if (learned) return deny(proposal, learned.code, learned.detail);
 
   const price = await priceChecks(ctx, candidate, size);
   if (price) return deny(proposal, price.code, price.detail);

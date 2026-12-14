@@ -28,6 +28,10 @@ Built for the CoinGecko × Superteam **Long Tail** hackathon (Trading & Financia
                        executor: paper (Jupiter quote fill) │ real (signed Jupiter swap, capped)
                                                 │
                                    exit watcher: stop-loss / take-profit / time stop
+                                                │ closed trades
+                                                ▼
+                        self-learning: reflect winners vs losers ─► lessons + cooldowns
+                        (fed back to the trader every tick; can only make the cage stricter)
 ```
 
 | Unit | Job |
@@ -38,7 +42,8 @@ Built for the CoinGecko × Superteam **Long Tail** hackathon (Trading & Financia
 | **HYDRA trader** | Any OpenAI-compatible model. Sees verified candidates with their evidence, open positions and the rails; returns JSON decisions with reasons. Decisions without numbers in their reason are dropped. |
 | **Risk cage** | Deterministic checks: kill switch, daily loss halt, max positions, position size and cash, liquidity, GT score, staleness, Jupiter buy route, **price gap between the Jupiter quote and CoinGecko's on-chain price**, sell route and round-trip impact. Every refusal is stored with its code. |
 | **Exit watcher** | Marks every open position from CoinGecko prices and closes on stop-loss, take-profit or time stop. Runs even when entries are blocked. |
-| **Dashboard** | Everything shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`): equity curve, realized and marked P&L, wins and losses, spot / stocks / perps funnels, open and closed positions with Solscan links, every proposal next to its cage verdict, and CoinGecko call counts. Private by default (HTTP Basic, `DASHBOARD_PASSWORD`); `DASHBOARD_PUBLIC=true` opens it. |
+| **Self-learning** | After every closed trade (and every 30 min) it compares winners with losers on the entry numbers (GT score, top-10 holder share, buy/sell flow, h1 move, liquidity, re-entry timing, prior losses on the coin) and stores up to `LEARNING_MAX_LESSONS` evidence-backed lessons in SQLite, each citing the trades behind it. The trader sees a scorecard, the lessons and anti-patterns every tick. Coins it just exited sit out a cooldown (30 min, 2 h after a loss, 6 h after two losses in a row), and coins matching a **block** lesson are refused by the cage with `cooldown` / `learned_block`. |
+| **Dashboard** | Everything shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`): equity curve, realized and marked P&L, wins and losses, active lessons and win-rate progression, spot / stocks / perps funnels, open and closed positions with Solscan links, every proposal next to its cage verdict, and CoinGecko call counts. Private by default (HTTP Basic, `DASHBOARD_PASSWORD`); `DASHBOARD_PUBLIC=true` opens it. |
 
 ## Run it
 
@@ -90,6 +95,7 @@ The dashboard shows each endpoint's call count for the day (as of its 1h-delayed
 ## Safety notes
 
 - The LLM never holds keys and never sets rails; rails are env settings read by plain code.
+- Self-learning can only make entries stricter: it adds refusals (cooldowns, block lessons) after the rail checks and never reads or changes a rail, the daily loss halt or the program allowlist. A property test checks that learning never turns a refusal into an entry or changes a size. `LEARNING_GATE=false` turns the gate off; lessons are still shown to the trader.
 - No key is ever committed: `.env` and keypair files are git-ignored.
 - This is experimental software, not financial advice.
 

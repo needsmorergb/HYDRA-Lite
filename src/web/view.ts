@@ -135,6 +135,7 @@ export function dashboardView(deps: ViewDeps, now = Date.now()) {
     closed: closed.slice(0, 100),
     decisions,
     calls: callsView(book, asOf),
+    learning: learningView(store, closed, asOf),
     rails: {
       maxPositionUsd: cfg.MAX_POSITION_USD,
       maxOpenPositions: cfg.MAX_OPEN_POSITIONS,
@@ -149,6 +150,53 @@ export function dashboardView(deps: ViewDeps, now = Date.now()) {
     },
     attribution: { text: ATTRIBUTION, url: ATTRIBUTION_URL },
     repoUrl: REPO_URL,
+  };
+}
+
+/**
+ * Self-learning as it stood at the watermark: the lessons of the last reflection at or before `asOf` (the run stores
+ * its own snapshot, so later retirements and edits never leak), and the progression of the trade record closed by then.
+ */
+function learningView(store: Store, closedDesc: Position[], asOf: number) {
+  const run = store.lastLearningRun(asOf);
+  const runs = store.learningRuns(asOf);
+  const closed = [...closedDesc].reverse();
+  let wins = 0;
+  let pnl = 0;
+  const progression = closed.map((p, i) => {
+    const n = i + 1;
+    if ((p.pnlUsd ?? 0) > 0) wins++;
+    pnl += p.pnlUsd ?? 0;
+    const last10 = closed.slice(Math.max(0, n - 10), n);
+    return {
+      t: p.closedAt!,
+      trades: n,
+      winRate: wins / n,
+      expectancyUsd: pnl / n,
+      last10WinRate: last10.filter((x) => (x.pnlUsd ?? 0) > 0).length / last10.length,
+    };
+  });
+  const step = Math.max(1, Math.ceil(runs.length / 200));
+  return {
+    reflectedAt: run?.at ?? null,
+    reflections: runs.length,
+    lessons: (run?.lessons ?? []).map(({ id, kind, severity, market, text, trades, wins, losses, pnlUsd, tradeIds, createdAt }) => ({
+      id,
+      kind,
+      severity,
+      market,
+      text,
+      trades,
+      wins,
+      losses,
+      pnlUsd,
+      tradeIds,
+      createdAt,
+    })),
+    scorecard: run?.scorecard ?? null,
+    cooldownReplay: run?.cooldownReplay ?? null,
+    lessonCounts: runs.filter((_, i) => i % step === 0 || i === runs.length - 1).map((r) => ({ t: r.at, lessons: r.lessons.length })),
+    progression,
   };
 }
 
