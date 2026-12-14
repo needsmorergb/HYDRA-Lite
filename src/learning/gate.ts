@@ -1,6 +1,6 @@
 import type { Store } from '../db.js';
 import type { Candidate } from '../types.js';
-import { cooldownFor, featuresFor, matches } from './features.js';
+import { cooldownFor, featuresFor, lessonMatches } from './features.js';
 import type { LearningCfg, Lesson } from './types.js';
 
 /**
@@ -41,5 +41,5 @@ export function selectivityCheck(
 
 export function blockingLesson(lessons: Lesson[], c: Candidate, closed: Parameters<typeof featuresFor>[1], now: number): Lesson | undefined {
   const f = featuresFor(c, closed, now);
-  return lessons.find((l) => l.kind === 'anti_pattern' && l.severity === 'block' && matches(l.predicate, f));
+  return lessons.find((l) => l.kind === 'anti_pattern' && l.severity === 'block' && lessonMatches(l, f));
 }

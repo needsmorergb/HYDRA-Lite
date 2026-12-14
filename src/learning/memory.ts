@@ -1,6 +1,6 @@
 import type { Store } from '../db.js';
 import type { Candidate } from '../types.js';
-import { cooldownFor, featuresFor, matches } from './features.js';
+import { cooldownFor, featuresFor, lessonMatches } from './features.js';
 import { blockingLesson, farmFlag } from './gate.js';
 import type { LearningCfg } from './types.js';
 
@@ -20,7 +20,7 @@ export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candida
     const cd = cfg.LEARNING_GATE ? cooldownFor(closed, c.id, now, cfg) : null;
     if (cd) cooling.set(c.id, cd);
     const f = featuresFor(c, closed, now);
-    const hit = lessons.filter((l) => matches(l.predicate, f));
+    const hit = lessons.filter((l) => lessonMatches(l, f));
     if (hit.length) tags.set(c.id, hit.map((l) => l.id));
     if (cd || (cfg.LEARNING_GATE && (farmFlag(store, c) || blockingLesson(hit, c, closed, now)))) hidden.add(c.id);
   }
@@ -34,8 +34,8 @@ export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candida
           byMarket: sc.byKind, byExit: sc.byExit, streak: sc.streak, last10: sc.last10,
         }
       : null,
-    antiPatterns: lessons.filter((l) => l.kind === 'anti_pattern').map((l) => ({ id: l.id, severity: l.severity, text: l.text })),
-    rules: lessons.filter((l) => l.kind === 'rule').map((l) => ({ id: l.id, text: l.text })),
+    antiPatterns: lessons.filter((l) => l.kind === 'anti_pattern').map((l) => ({ id: l.id, market: l.market, severity: l.severity, text: l.text })),
+    rules: lessons.filter((l) => l.kind === 'rule').map((l) => ({ id: l.id, market: l.market, text: l.text })),
     cooldowns: candidates
       .filter((c) => cooling.has(c.id))
       .map((c) => ({ candidateId: c.id, symbol: c.symbol, minutesLeft: cooling.get(c.id)!.minutesLeft, rule: cooling.get(c.id)!.rule })),

@@ -2,6 +2,7 @@ import { positionsAt } from '../account.js';
 import type { Ctx } from '../context.js';
 import type { Store } from '../db.js';
 import { cooldownFor, describePredicate, EMPTY_METRICS, exitType, historyFeatures, matches, round } from './features.js';
+import type { AssetKind } from '../types.js';
 import type {
   Bucket, CooldownReplay, EntryMetrics, LearningCfg, LearningRun, Lesson, LessonEvidence, NumericFeature, Predicate, Scorecard, TradeRecord,
 } from './types.js';
@@ -23,7 +24,10 @@ export const COIN_BLOCK_WIN_RATE = 0.2;
 /** With no new close, reflect again after this long anyway (keeps the progression series moving). */
 /** A feature pattern (not a single coin) needs this many distinct coins before it may block rather than avoid. */
 export const BLOCK_MIN_COINS = 3;
-/** A feature pattern where one coin (by symbol) holds more than this share of the trades is that coin's lesson in disguise. */
+/**
+ * A feature pattern where one coin (by symbol) holds more than this share of the trades that make its case (the wins of a
+ * rule, the losses of an anti-pattern) is that coin's lesson in disguise.
+ */
 export const MAX_COIN_SHARE = 0.5;
 export const PERIODIC_MS = 30 * 60_000;
 
@@ -182,13 +186,26 @@ function candidateGroups(trades: TradeRecord[]): Group[] {
 }
 
 /**
- * Turns closed trades into at most `LEARNING_MAX_LESSONS` lessons: at most one anti-pattern and one rule per feature,
- * one per repeat-losing coin, blocks first, then ranked by dollars explained. Coins are counted by symbol, so one token
- * under several mints (a farm's clones) is one coin. A feature pattern must span at least two coins and no coin may hold more
- * than `MAX_COIN_SHARE` of its trades (else it is that coin's lesson in disguise); it blocks only when it spans
- * `BLOCK_MIN_COINS`. Pure: same trades, same lessons.
+ * Turns closed trades into at most `LEARNING_MAX_LESSONS` lessons, blocks first, then ranked by dollars explained. Each
+ * market (spot, stock, perp) is mined from its own trades against its own baseline, so every lesson belongs to one market
+ * and never touches another (a spot scout score says nothing about a tokenized stock). Pure: same trades, same lessons.
  */
 export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number): Lesson[] {
+  const byMarket = new Map<AssetKind, TradeRecord[]>();
+  for (const t of trades) byMarket.set(t.kind, [...(byMarket.get(t.kind) ?? []), t]);
+  const all = [...byMarket].flatMap(([market, ts]) => mineMarket(market, ts, cfg, now));
+  // Blocks first (they are the lessons the cage enforces), then by dollars explained.
+  const blockFirst = (l: Lesson) => (l.severity === 'block' ? 0 : 1);
+  return all.sort((a, b) => blockFirst(a) - blockFirst(b) || b.score - a.score).slice(0, cfg.LEARNING_MAX_LESSONS);
+}
+
+/**
+ * One market's lessons: at most one anti-pattern and one rule per feature, one per repeat-losing coin. Coins are counted by
+ * symbol, so one token under several mints (a farm's clones) is one coin. No coin may hold more than `MAX_COIN_SHARE` of a
+ * rule's wins or of an anti-pattern's losses (else it is that coin's lesson in disguise), so a farm's run of wins never
+ * survives as a "prefer" rule; a feature pattern blocks only when it spans `BLOCK_MIN_COINS`.
+ */
+function mineMarket(market: AssetKind, trades: TradeRecord[], cfg: LearningCfg, now: number): Lesson[] {
   if (trades.length < MIN_TRADES_TO_LEARN) return [];
   const sc = scorecard(trades);
   const baseline = { winRate: sc.winRate, avgPnlUsd: sc.expectancyUsd };
@@ -198,10 +215,6 @@ export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number): Less
     const n = g.members.length;
     if (n < MIN_SUPPORT || n > trades.length * MAX_COVERAGE) continue;
     const perCoin = g.predicate.feature === 'candidateId';
-    const perSymbol = new Map<string, number>();
-    for (const t of g.members) perSymbol.set(coinKey(t), (perSymbol.get(coinKey(t)) ?? 0) + 1);
-    const coins = perSymbol.size;
-    if (!perCoin && (coins < 2 || Math.max(...perSymbol.values()) > n * MAX_COIN_SHARE)) continue;
     const wins = g.members.filter(isWin).length;
     const losses = n - wins;
     const pnl = g.members.reduce((s, t) => s + t.pnlUsd, 0);
@@ -216,31 +229,39 @@ export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number): Less
       score = pnl * (wins / n);
     }
     if (!kind) continue;
+    if (!perCoin && topCoinShare(g.members.filter((t) => isWin(t) === (kind === 'rule'))) > MAX_COIN_SHARE) continue;
+    const coins = new Set(g.members.map(coinKey)).size;
     const slot = perCoin ? `coin:${g.predicate.value}` : `${kind}:${g.predicate.feature}`;
     const prev = best.get(slot);
     if (prev && prev.score >= score) continue;
-    best.set(slot, lesson(g, kind, score, { wins, losses, pnl, baseline, coins }, cfg, now));
+    best.set(slot, lesson(g, kind, score, { wins, losses, pnl, baseline, coins }, market, cfg, now));
   }
-  // Blocks first (they are the lessons the cage enforces), then by dollars explained.
-  const blockFirst = (l: Lesson) => (l.severity === 'block' ? 0 : 1);
-  return [...best.values()].sort((a, b) => blockFirst(a) - blockFirst(b) || b.score - a.score).slice(0, cfg.LEARNING_MAX_LESSONS);
+  return [...best.values()];
 }
 
 /** One coin per symbol: a token relaunched or farmed under several mints still counts once. */
 const coinKey = (t: TradeRecord) => (t.symbol || t.candidateId).trim().toUpperCase();
+
+/** The largest share one coin holds of these trades (1 when there are none, so an empty case never passes). */
+function topCoinShare(ts: TradeRecord[]): number {
+  if (!ts.length) return 1;
+  const n = new Map<string, number>();
+  for (const t of ts) n.set(coinKey(t), (n.get(coinKey(t)) ?? 0) + 1);
+  return Math.max(...n.values()) / ts.length;
+}
 
 function lesson(
   g: Group,
   kind: Lesson['kind'],
   score: number,
   s: { wins: number; losses: number; pnl: number; baseline: Lesson['baseline']; coins: number },
+  market: AssetKind,
   cfg: LearningCfg,
   now: number,
 ): Lesson {
   const p = g.predicate;
   const n = g.members.length;
   const symbol = g.members[0]?.symbol;
-  const kinds = new Set(g.members.map((t) => t.kind));
   const avgPct = g.members.reduce((x, t) => x + t.pnlPct, 0) / n;
   const severity: Lesson['severity'] =
     kind === 'rule'
@@ -257,13 +278,17 @@ function lesson(
     kind === 'rule'
       ? `Prefer ${what}: ${stats}. Best: ${examples}.`
       : `${severity === 'block' ? 'Block' : 'Avoid'} ${what}: ${stats}. Worst: ${examples}.`;
-  const id = p.feature === 'candidateId' ? `AP:coin:${symbol ?? '?'}:${String(p.value).slice(-4)}` : `${kind === 'rule' ? 'R' : 'AP'}:${p.feature}`;
+  // Spot keeps the bare feature id; the other markets carry theirs, so the same feature can teach each market separately.
+  const id =
+    p.feature === 'candidateId'
+      ? `AP:coin:${symbol ?? '?'}:${String(p.value).slice(-4)}`
+      : `${kind === 'rule' ? 'R' : 'AP'}:${p.feature}${market === 'spot' ? '' : `:${market}`}`;
   return {
     id,
     kind,
     severity,
     status: 'active',
-    market: kinds.size === 1 ? [...kinds][0]! : 'all',
+    market,
     text,
     predicate: p,
     tradeIds: g.members.map((t) => t.id).slice(0, 50),

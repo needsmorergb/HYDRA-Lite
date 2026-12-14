@@ -1,6 +1,6 @@
 import { readCandles } from '../scouts/candles.js';
 import type { Candidate, Position } from '../types.js';
-import type { EntryMetrics, ExitType, Features, HistoryFeatures, LearningCfg, NumericFeature, Predicate } from './types.js';
+import type { EntryMetrics, ExitType, Features, HistoryFeatures, LearningCfg, Lesson, NumericFeature, Predicate } from './types.js';
 
 /** The one reader of entry-time CoinGecko numbers from a candidate's evidence (the last value of a field wins). */
 export function entryMetrics(c: Pick<Candidate, 'evidence' | 'liquidityUsd' | 'volume24hUsd' | 'score'>): EntryMetrics {
@@ -74,6 +74,11 @@ export function matches(p: Predicate, f: Features): boolean {
   const x = f[p.feature];
   if (x === null || x === undefined) return false;
   return p.op === 'lt' ? x < p.value : x >= p.value;
+}
+
+/** The one lesson matcher: a lesson applies only in its own market (a spot lesson never touches a stock or a perp), then by its condition. */
+export function lessonMatches(l: Pick<Lesson, 'market' | 'predicate'>, f: Features): boolean {
+  return (l.market === 'all' || l.market === f.kind) && matches(l.predicate, f);
 }
 
 export const FEATURE_LABELS: Record<NumericFeature, string> = {

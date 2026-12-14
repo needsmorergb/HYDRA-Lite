@@ -3,7 +3,7 @@ import { Keypair } from '@solana/web3.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paperCash } from '../../src/account.js';
 import { exitTick } from '../../src/exits/index.js';
-import { traderTick } from '../../src/trader/index.js';
+import { exitArguesToHold, traderTick } from '../../src/trader/index.js';
 import { SYSTEM_PROMPT } from '../../src/trader/llm.js';
 import { cand, fakeSwapTx, MINT, perpCand, pos, setup } from './helpers.js';
 
@@ -198,6 +198,47 @@ describe('trader tick', () => {
     await traderTick(ctx);
     expect(store.listPositions('closed')[0]).toMatchObject({ id: target.id });
     expect(store.listPositions('closed')[0]!.exitReason).toContain('thesis broke');
+  });
+
+  it('drops an exit whose own reason argues for holding (the DOOMSDAY case) and keeps the position open', async () => {
+    const { ctx, store, market } = setup();
+    store.upsertCandidate(cand());
+    market.llmContent = llm([enter(`spot:${MINT}`, { sizeUsd: 10 })]);
+    await traderTick(ctx);
+    const p = store.listPositions('open')[0]!;
+    // Verbatim from the paper run: the model had no "hold" action and sent this as an exit.
+    const hold =
+      'Holding DOOMSDAY at +6.01% after 171 min, below the 240 min time stop and well short of the +30% take-profit, with no thesis break in the data, so I am keeping it open rather than exiting.';
+    market.llmContent = llm([{ action: 'exit', positionId: p.id, reason: hold }]);
+    await traderTick(ctx);
+    expect(store.listPositions('open').map((x) => x.id)).toEqual([p.id]);
+    expect(store.listPositions('closed')).toHaveLength(0);
+    expect(store.recentEvents().find((e) => e.kind === 'dropped')?.body).toMatchObject({ why: 'exit reason argues for holding', positionId: p.id });
+
+    // A real exit on the same position still goes through.
+    market.llmContent = llm([{ action: 'exit', positionId: p.id, reason: 'Thesis broken: down 9.23% after 53 min, mom6_pct -4.57, sellers in control' }]);
+    await traderTick(ctx);
+    expect(store.listPositions('closed')[0]).toMatchObject({ id: p.id });
+  });
+
+  it('exitArguesToHold flags hold rationales only, never the real exits from the paper run', () => {
+    const holds = [
+      'Holding DOOMSDAY at +6.01% after 171 min, with no thesis break in the data, so I am keeping it open rather than exiting.',
+      'Thesis is still intact at +3% after 40 min; continue to hold.',
+      'Up 2.1% after 30 min, no reason to exit yet.',
+      'Keep holding: flow is 120 buys vs 80 sells.',
+    ];
+    const exits = [
+      'PENGUIN is down 9.23% after 53 min against a -15% stop, and its 5m candles are all red, so sellers are still in control and the bounce thesis has broken.',
+      'Held 234 min against the 240 min hold limit with P&L at -0.37%, and the scout score has fallen to 45.53, so the thesis has no remaining edge.',
+      'CATE is flat at pnlPct 0.02% after heldMin 190, close to the 240-minute time stop, and it is occupying one of 5 open slots with no momentum to justify it.',
+      'UGR is up 24.39% after 232 of 240 max-hold minutes, so the time stop is about to close it anyway and taking the gain now locks in most of the move.',
+      'Thesis broke: Punch 1h transactions show 269 sells vs 218 buys; the position is +4.49% after 124 min, with no stop or target hit.',
+      'TWO is down -5.12% after 106 minutes held with no supporting thesis data, freeing one of the five slots for STONK.',
+      'Sellers stay in control: 180 sells vs 99 buys, price is not close to recovering, -3% after 60 min.',
+    ];
+    for (const r of holds) expect(exitArguesToHold(r), r).toBe(true);
+    for (const r of exits) expect(exitArguesToHold(r), r).toBe(false);
   });
 });
 

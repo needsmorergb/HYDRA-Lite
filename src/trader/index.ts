@@ -111,8 +111,9 @@ export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
       store.event('trader', 'skip', { candidateId: d.candidateId ?? null, reason: d.reason });
       continue;
     }
-    if (!hasEvidence(d.reason)) {
-      store.event('trader', 'dropped', { why: 'reason cites no numbers', action: d.action, candidateId: d.candidateId ?? null, reason: d.reason });
+    const why = !hasEvidence(d.reason) ? 'reason cites no numbers' : d.action === 'exit' && exitArguesToHold(d.reason) ? 'exit reason argues for holding' : null;
+    if (why) {
+      store.event('trader', 'dropped', { why, action: d.action, candidateId: d.candidateId ?? null, positionId: d.positionId ?? null, reason: d.reason });
       continue;
     }
     if (d.action === 'enter') {
@@ -226,6 +227,22 @@ async function handleExit(ctx: Ctx, d: Decision, p: Position, deps: ExecDeps): P
   }
   await closePosition(ctx, p, `trader: ${d.reason}`.slice(0, 300), deps);
 }
+
+/**
+ * Phrases that argue for keeping a position open. An exit whose own reason says to hold (the model had no "hold" action and
+ * sent an exit) is contradictory: it is dropped, never executed. Narrow on purpose: an exit that says "held 234 min" or
+ * "no momentum to justify it" still argues for exiting and passes.
+ */
+const HOLD_RATIONALE: RegExp[] = [
+  /\b(?:keep|keeping|leave|leaving)\s+(?:it|this|the\s+(?:position|trade))\s+open\b/i,
+  /\b(?:rather\s+than|instead\s+of)\s+(?:exit|exiting|selling|closing)\b/i,
+  /\b(?:keep|keeping|continue|continuing)\s+(?:to\s+)?(?:hold|holding)\b/i,
+  /^\s*(?:hold|holding)\b/i,
+  /\bno\s+(?:sign\s+of\s+(?:a\s+)?)?thesis\s+break/i,
+  /\bthesis\s+(?:is\s+|remains\s+|still\s+)*(?:intact|holds|holding)\b/i,
+  /\b(?:do\s+not|don't|will\s+not|won't|no\s+reason\s+to)\s+(?:exit|sell|close)\b/i,
+];
+export const exitArguesToHold = (reason: string) => HOLD_RATIONALE.some((r) => r.test(reason));
 
 const hasEvidence = (reason: string) => reason.trim().length >= TRADER_LIMITS.minReasonChars && /\d/.test(reason);
 const round = (n: number) => Math.round(n * 100) / 100;

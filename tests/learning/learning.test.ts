@@ -10,7 +10,7 @@ import { traderMemory } from '../../src/learning/memory.js';
 import { learningTick, mine, PERIODIC_MS, reflect, scorecard, tradeRecords } from '../../src/learning/reflect.js';
 import { traderTick } from '../../src/trader/index.js';
 import { stripFences, SYSTEM_PROMPT } from '../../src/trader/llm.js';
-import type { Candidate, Position, Proposal } from '../../src/types.js';
+import type { AssetKind, Candidate, Position, Proposal } from '../../src/types.js';
 import { cand, makeCfg, MINT, pos, setup } from '../trader/helpers.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -22,11 +22,12 @@ const OTHER = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 /** A closed paper trade with an entry snapshot event (the same record the trader writes on entry). */
 function closedTrade(
   store: Store,
-  o: { id: string; coin: string; symbol: string; pnlUsd: number; closedAt: number; top10?: number; exit?: string; candles?: Record<string, number> },
+  o: { id: string; coin: string; symbol: string; pnlUsd: number; closedAt: number; top10?: number; exit?: string; candles?: Record<string, number>; kind?: AssetKind },
 ): Position {
   const p = pos({
     id: o.id,
-    candidateId: `spot:${o.coin}`,
+    kind: o.kind ?? 'spot',
+    candidateId: `${o.kind ?? 'spot'}:${o.coin}`,
     symbol: o.symbol,
     mint: o.coin,
     status: 'closed',
@@ -170,6 +171,84 @@ describe('post-trade reflection', () => {
 
     const spread = build([['A', 'A'], ['A', 'A'], ['B', 'B'], ['B', 'B'], ['C', 'C'], ['C', 'C']]);
     expect(spread.find((l) => l.id === 'R:top10Pct')).toMatchObject({ kind: 'rule', wins: 6, losses: 0 });
+  });
+
+  it('dominance is judged over what makes the case: a rule whose wins one coin holds is dropped, even when its losses are spread', () => {
+    // The live R:scoutScore case: every win is UGR (two mints) or DOOMSDAY, but losers spread over other coins keep the
+    // coin share of the whole group under 50%, so a members-only check let it through as a "prefer" rule.
+    const build = (winners: [string, string][]) => {
+      const store = new Store(':memory:');
+      const base = Date.now() - 48 * H;
+      winners.forEach(([coin, symbol], i) => closedTrade(store, { id: `w${i}`, coin, symbol, pnlUsd: 4, closedAt: base + i * 2 * H, top10: 0.5 }));
+      for (let i = 0; i < 3; i++) closedTrade(store, { id: `in${i}`, coin: `IN${i}`, symbol: `IN${i}`, pnlUsd: -1, closedAt: base + i * 2 * H + H, top10: 0.5 });
+      for (let i = 0; i < 6; i++) closedTrade(store, { id: `out${i}`, coin: `OUT${i}`, symbol: `O${i}`, pnlUsd: -1, closedAt: base + i * 2 * H + 30 * MIN, top10: 30 });
+      return mine(tradeRecords(store, Date.now()), makeCfg(), Date.now());
+    };
+    const farmed = build([['UGRa', 'UGR'], ['UGRa', 'UGR'], ['UGRb', 'UGR'], ['UGRb', 'UGR'], ['DOOM', 'DOOMSDAY'], ['DOOM', 'DOOMSDAY']]);
+    expect(farmed.filter((l) => l.kind === 'rule')).toEqual([]); // UGR is 4/9 of the group but 4/6 of its wins
+    const spread = build([['A', 'A'], ['A', 'A'], ['B', 'B'], ['B', 'B'], ['C', 'C'], ['C', 'C']]);
+    expect(spread.find((l) => l.id === 'R:top10Pct')).toMatchObject({ kind: 'rule', severity: 'prefer', wins: 6, losses: 3 });
+  });
+
+  it('an anti-pattern whose losses one coin holds is that coin\'s lesson, not a feature lesson', () => {
+    const build = (losers: [string, string][]) => {
+      const store = new Store(':memory:');
+      const base = Date.now() - 48 * H;
+      losers.forEach(([coin, symbol], i) => closedTrade(store, { id: `l${i}`, coin, symbol, pnlUsd: -3, closedAt: base + i * 2 * H, top10: 40 }));
+      for (let i = 0; i < 3; i++) closedTrade(store, { id: `in${i}`, coin: `WIN${i}`, symbol: `W${i}`, pnlUsd: 1, closedAt: base + i * 2 * H + H, top10: 40 });
+      for (let i = 0; i < 6; i++) closedTrade(store, { id: `out${i}`, coin: `OUT${i}`, symbol: `O${i}`, pnlUsd: 2, closedAt: base + i * 2 * H + 30 * MIN, top10: 10 });
+      return mine(tradeRecords(store, Date.now()), makeCfg(), Date.now());
+    };
+    // PUNCH is 3/7 of the concentrated group (under 50%) but 3/4 of its losses.
+    const farmed = build([['PUNCHa', 'Punch'], ['PUNCHa', 'Punch'], ['PUNCHb', 'PUNCH'], ['X', 'X']]);
+    expect(farmed.find((l) => l.kind === 'anti_pattern' && l.predicate.feature === 'top10Pct')).toBeUndefined();
+    const spread = build([['A', 'A'], ['B', 'B'], ['C', 'C'], ['D', 'D']]);
+    expect(spread.find((l) => l.id === 'AP:top10Pct')).toMatchObject({ kind: 'anti_pattern', losses: 4, wins: 3 });
+  });
+
+  it('mines each market from its own trades: every lesson names one market and cites only its trades', () => {
+    const store = new Store(':memory:');
+    const base = Date.now() - 48 * H;
+    // The same concentration pattern loses in spot and in stocks; each market learns it on its own.
+    for (const kind of ['spot', 'stock'] as const) {
+      for (let i = 0; i < 4; i++) closedTrade(store, { id: `${kind}-bad${i}`, kind, coin: `${kind}B${i}`, symbol: `${kind}B${i}`, pnlUsd: -2, closedAt: base + i * 2 * H, top10: 40 });
+      for (let i = 0; i < 4; i++) closedTrade(store, { id: `${kind}-ok${i}`, kind, coin: `${kind}G${i}`, symbol: `${kind}G${i}`, pnlUsd: 2, closedAt: base + i * 2 * H + H, top10: 10 });
+    }
+    closedTrade(store, { id: 'perp-1', kind: 'perp', coin: 'SOL', symbol: 'SOL-PERP', pnlUsd: -5, closedAt: base, top10: 40 }); // too few perps to learn from
+    const lessons = mine(tradeRecords(store, Date.now()), makeCfg(), Date.now());
+    expect(lessons.find((l) => l.id === 'AP:top10Pct')).toMatchObject({ market: 'spot', trades: 4 });
+    expect(lessons.find((l) => l.id === 'AP:top10Pct:stock')).toMatchObject({ market: 'stock', trades: 4 });
+    for (const l of lessons) {
+      expect(l.market).not.toBe('all');
+      expect(l.market).not.toBe('perp');
+      for (const id of l.tradeIds) expect(id.startsWith(`${l.market}-`)).toBe(true);
+    }
+  });
+
+  it('a spot lesson never tags, hides or blocks a tokenized stock or a perp', () => {
+    const store = new Store(':memory:');
+    const cfg = makeCfg();
+    history(store);
+    // Two more concentrated losers, so WSOL holds no more than half the concentration losses (else it is WSOL's lesson).
+    [2, 3].forEach((i) => closedTrade(store, { id: `heavy-${i}`, coin: `HEAVY${i}`, symbol: `HV${i}`, pnlUsd: -1, closedAt: Date.now() - 40 * H + i * H, top10: 45 }));
+    reflect(store, cfg, Date.now(), 'backfill');
+    const ap = store.listLessons('active').find((l) => l.id === 'AP:top10Pct')!;
+    expect(ap).toMatchObject({ market: 'spot', predicate: { feature: 'top10Pct', op: 'gte' } });
+    store.saveLesson({ ...ap, severity: 'block' }); // make it a block, so the gate would refuse a match
+    const concentrated = [{ endpoint: '/x', field: 'holders.distribution_percentage.top_10', value: 45 }];
+    const spot = cand({ id: `spot:${OTHER}`, mint: OTHER, symbol: 'HOT', evidence: concentrated });
+    const stock = cand({ id: 'stock:NVDAx', kind: 'stock', symbol: 'NVDAx', mint: OTHER, evidence: concentrated });
+    const perp = cand({ id: 'perp:SOL-PERP', kind: 'perp', symbol: 'SOL-PERP', mint: null, perpMarket: 'SOL-PERP@drift_protocol', evidence: concentrated });
+    const mem = traderMemory(store, cfg, [spot, stock, perp]);
+    expect(mem.tags.get(spot.id)).toContain('AP:top10Pct');
+    expect(mem.hidden.has(spot.id)).toBe(true);
+    for (const c of [stock, perp]) {
+      expect(mem.tags.get(c.id) ?? []).not.toContain('AP:top10Pct');
+      expect(mem.hidden.has(c.id)).toBe(false);
+      expect(selectivityCheck(store, cfg, c)).toBeNull();
+    }
+    expect(selectivityCheck(store, cfg, spot)?.code).toBe('learned_block');
+    expect(mem.learning.antiPatterns.find((a) => a.id === 'AP:top10Pct')?.market).toBe('spot'); // the prompt names the market
   });
 
   it('learns nothing from fewer than six closed trades', () => {
