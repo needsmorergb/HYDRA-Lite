@@ -6,11 +6,13 @@ import { every } from './loop.js';
 import { exitTick } from './exits/index.js';
 import { perpsTick, SCOUT_INTERVALS_SEC, spotDiscoveryTick, spotVerifyTick, stocksTick } from './scouts/index.js';
 import { traderTick } from './trader/index.js';
+import { MarkBook, recordSnapshot } from './web/markbook.js';
 import { startWeb } from './web/server.js';
 
 const cfg = loadConfig();
 const store = new Store(cfg.DB_PATH);
 const ctx: Ctx = { cfg, store, cg: new CoinGecko(cfg, store), log: makeLog() };
+const book = new MarkBook(cfg.DASHBOARD_DB_PATH);
 
 ctx.log('main', `Hydra-lite starting: mode=${cfg.REAL_TRADING ? 'REAL (capped)' : 'paper'} coingecko=${cfg.COINGECKO_API_TIER}`);
 
@@ -21,7 +23,8 @@ const stops = [
   every(ctx, 'stocks', SCOUT_INTERVALS_SEC.stocks, () => stocksTick(ctx)),
   every(ctx, 'perps', SCOUT_INTERVALS_SEC.perps, () => perpsTick(ctx)),
   every(ctx, 'trader', cfg.TRADER_INTERVAL_SEC, () => traderTick(ctx)),
-  startWeb(ctx),
+  every(ctx, 'dashboard-marks', cfg.DASHBOARD_MARK_SEC, () => recordSnapshot(ctx, book)),
+  startWeb({ cfg, store, book, log: ctx.log }, cfg.DASHBOARD_HOST, cfg.PORT),
 ];
 
 const shutdown = () => {

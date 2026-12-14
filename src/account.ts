@@ -1,6 +1,6 @@
 import type { Config } from './config.js';
 import type { Store } from './db.js';
-import type { Mode } from './types.js';
+import type { Mode, Position } from './types.js';
 
 /** The one place for account math. Paper cash, exposure and daily P&L all come from here. */
 
@@ -9,19 +9,34 @@ export function utcMidnight(now = Date.now()): number {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
-/** Paper cash = start balance + realized P&L of paper positions - USD tied up in open paper positions. */
-export function paperCash(store: Store, cfg: Pick<Config, 'PAPER_START_USD'>): number {
-  const all = store.listPositions(undefined, 10_000).filter((p) => p.mode === 'paper');
+/**
+ * Every position as it stood at `asOf` (default: now, as stored). Opened later: absent. Closed later: still open,
+ * with its exit fields cleared, so nothing after `asOf` leaks into a delayed view.
+ */
+export function positionsAt(store: Store, asOf?: number): Position[] {
+  const all = store.listPositions(undefined, 10_000);
+  if (asOf === undefined) return all;
+  return all
+    .filter((p) => p.openedAt <= asOf)
+    .map((p) =>
+      p.status === 'closed' && (p.closedAt ?? 0) > asOf
+        ? { ...p, status: 'open' as const, exitPrice: null, exitReason: null, pnlUsd: null, exitTx: null, closedAt: null }
+        : p,
+    );
+}
+
+/** Paper cash = start balance + realized P&L of paper positions - USD tied up in open paper positions (at `asOf`). */
+export function paperCash(store: Store, cfg: Pick<Config, 'PAPER_START_USD'>, asOf?: number): number {
+  const all = positionsAt(store, asOf).filter((p) => p.mode === 'paper');
   const realized = all.filter((p) => p.status === 'closed').reduce((s, p) => s + (p.pnlUsd ?? 0), 0);
   const open = all.filter((p) => p.status === 'open').reduce((s, p) => s + p.sizeUsd, 0);
   return cfg.PAPER_START_USD + realized - open;
 }
 
-/** USD committed to open positions (all modes, or one mode). */
-export function openExposure(store: Store, mode?: Mode): number {
-  return store
-    .listPositions('open', 10_000)
-    .filter((p) => !mode || p.mode === mode)
+/** USD committed to open positions (all modes, or one mode), at `asOf`. */
+export function openExposure(store: Store, mode?: Mode, asOf?: number): number {
+  return positionsAt(store, asOf)
+    .filter((p) => p.status === 'open' && (!mode || p.mode === mode))
     .reduce((s, p) => s + p.sizeUsd, 0);
 }
 

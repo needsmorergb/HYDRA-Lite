@@ -31,7 +31,12 @@ CREATE TABLE IF NOT EXISTS api_calls (
 export class Store {
   readonly db: DatabaseSync;
 
-  constructor(path: string) {
+  /** `readOnly` opens an existing file without any write (no WAL pragma, no schema): for viewers beside a running swarm. */
+  constructor(path: string, opts: { readOnly?: boolean } = {}) {
+    if (opts.readOnly) {
+      this.db = new DatabaseSync(path, { readOnly: true });
+      return;
+    }
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode = WAL;');
@@ -77,13 +82,15 @@ export class Store {
       .run(v.proposalId, v.allowed ? 1 : 0, v.code, Date.now(), JSON.stringify(v));
   }
 
-  recentDecisions(limit = 50): { proposal: Proposal; verdict: CageVerdict | null }[] {
+  /** Newest proposals with their verdicts. With `asOf`, only rows written at or before it (a later verdict reads as none). */
+  recentDecisions(limit = 50, asOf = Number.MAX_SAFE_INTEGER): { proposal: Proposal; verdict: CageVerdict | null }[] {
     const rows = this.db
       .prepare(
-        `SELECT p.body AS p, v.body AS v FROM proposals p LEFT JOIN verdicts v ON v.proposal_id = p.id
-         ORDER BY p.created_at DESC LIMIT ?`,
+        `SELECT p.body AS p, v.body AS v FROM proposals p
+         LEFT JOIN verdicts v ON v.proposal_id = p.id AND v.created_at <= ?
+         WHERE p.created_at <= ? ORDER BY p.created_at DESC LIMIT ?`,
       )
-      .all(limit) as { p: string; v: string | null }[];
+      .all(asOf, asOf, limit) as { p: string; v: string | null }[];
     return rows.map((r) => ({ proposal: JSON.parse(r.p) as Proposal, verdict: r.v ? (JSON.parse(r.v) as CageVerdict) : null }));
   }
 
@@ -118,14 +125,31 @@ export class Store {
     this.db.prepare('INSERT INTO events (at, unit, kind, body) VALUES (?, ?, ?, ?)').run(Date.now(), unit, kind, JSON.stringify(body));
   }
 
-  recentEvents(limit = 100): { at: number; unit: string; kind: string; body: unknown }[] {
-    const rows = this.db.prepare('SELECT at, unit, kind, body FROM events ORDER BY id DESC LIMIT ?').all(limit) as {
+  recentEvents(limit = 100, asOf = Number.MAX_SAFE_INTEGER): { at: number; unit: string; kind: string; body: unknown }[] {
+    const rows = this.db.prepare('SELECT at, unit, kind, body FROM events WHERE at <= ? ORDER BY id DESC LIMIT ?').all(asOf, limit) as {
       at: number;
       unit: string;
       kind: string;
       body: string;
     }[];
     return rows.map((r) => ({ ...r, body: JSON.parse(r.body) }));
+  }
+
+  /** Event counts per unit/kind written at or before `asOf`, and the first event time (the run start). */
+  eventCounts(asOf = Number.MAX_SAFE_INTEGER): { counts: { unit: string; kind: string; n: number }[]; firstAt: number | null } {
+    const counts = this.db
+      .prepare('SELECT unit, kind, COUNT(*) AS n FROM events WHERE at <= ? GROUP BY unit, kind')
+      .all(asOf) as { unit: string; kind: string; n: number }[];
+    const first = this.db.prepare('SELECT MIN(at) AS t FROM events').get() as { t: number | null };
+    return { counts, firstAt: first.t };
+  }
+
+  /** Candidates first seen at or before `asOf`, per kind (firstSeenAt never changes after the first upsert). */
+  candidatesFound(asOf = Number.MAX_SAFE_INTEGER): Record<string, number> {
+    const rows = this.db
+      .prepare(`SELECT kind, COUNT(*) AS n FROM candidates WHERE json_extract(body, '$.firstSeenAt') <= ? GROUP BY kind`)
+      .all(asOf) as { kind: string; n: number }[];
+    return Object.fromEntries(rows.map((r) => [r.kind, r.n]));
   }
 
   // --- CoinGecko call accounting ---------------------------------------

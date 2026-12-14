@@ -8,6 +8,7 @@
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "start": "tsx src/main.ts",
+    "dashboard": "tsx src/dashboard.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

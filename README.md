@@ -38,7 +38,7 @@ Built for the CoinGecko × Superteam **Long Tail** hackathon (Trading & Financia
 | **HYDRA trader** | Any OpenAI-compatible model. Sees verified candidates with their evidence, open positions and the rails; returns JSON decisions with reasons. Decisions without numbers in their reason are dropped. |
 | **Risk cage** | Deterministic checks: kill switch, daily loss halt, max positions, position size and cash, liquidity, GT score, staleness, Jupiter buy route, **price gap between the Jupiter quote and CoinGecko's on-chain price**, sell route and round-trip impact. Every refusal is stored with its code. |
 | **Exit watcher** | Marks every open position from CoinGecko prices and closes on stop-loss, take-profit or time stop. Runs even when entries are blocked. |
-| **Dashboard** | `http://127.0.0.1:8787`: proposals next to cage verdicts, positions, candidates, P&L and CoinGecko call counts. |
+| **Dashboard** | Everything shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`): equity curve, realized and marked P&L, wins and losses, spot / stocks / perps funnels, open and closed positions with Solscan links, every proposal next to its cage verdict, and CoinGecko call counts. Private by default (HTTP Basic, `DASHBOARD_PASSWORD`); `DASHBOARD_PUBLIC=true` opens it. |
 
 ## Run it
 
@@ -48,8 +48,16 @@ Needs Node 22.13+ and pnpm.
 git clone https://github.com/needsmorergb/hydra-lite && cd hydra-lite
 pnpm install
 cp .env.example .env     # add COINGECKO_API_KEY and LLM_API_KEY
-pnpm start               # dashboard at http://127.0.0.1:8787
+pnpm start               # swarm + dashboard at http://127.0.0.1:8787
 ```
+
+The dashboard can also run as its own process beside a running swarm. It opens the swarm's database read-only and keeps its price marks and call snapshots in `data/dashboard.db`:
+
+```bash
+pnpm dashboard           # http://127.0.0.1:8788, 1h delayed
+```
+
+Set `DASHBOARD_PASSWORD` in `.env` (user `DASHBOARD_USER`, default `founder`). With no password and `DASHBOARD_PUBLIC` unset, it answers 401 to everyone.
 
 All settings are in `.env.example` and `src/config.ts`. State lives in one SQLite file (`data/hydra-lite.db`); delete it to start fresh.
 
@@ -71,7 +79,7 @@ CoinGecko is the only market-data source. Every call goes through one client (`s
 | `/onchain/simple/networks/solana/token_price/{mints}` | cage, exits | reference price for the price-gap check; position marks |
 | `/onchain/networks/solana/tokens/{mint}` | executor | token decimals |
 
-The dashboard shows today's call count per endpoint. Data by [CoinGecko API](https://www.coingecko.com/en/api).
+The dashboard shows each endpoint's call count for the day (as of its 1h-delayed watermark). Data by [CoinGecko API](https://www.coingecko.com/en/api).
 
 ## How Solana is used
 

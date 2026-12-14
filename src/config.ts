@@ -51,6 +51,20 @@ const schema = z.object({
   // Storage + web
   DB_PATH: z.string().default('data/hydra-lite.db'),
   PORT: z.coerce.number().int().positive().default(8787),
+
+  // Dashboard. Gated by HTTP Basic auth unless DASHBOARD_PUBLIC=true; with no password and not public it refuses everyone.
+  // Everything it shows is at least DASHBOARD_DELAY_MIN old. Mark and API-usage snapshots go to their own file.
+  DASHBOARD_PUBLIC: bool,
+  DASHBOARD_USER: z.string().min(1).default('founder'),
+  DASHBOARD_PASSWORD: z.string().optional(),
+  DASHBOARD_DELAY_MIN: z.coerce.number().int().nonnegative().default(60),
+  DASHBOARD_HOST: z.string().default('127.0.0.1'),
+  DASHBOARD_PORT: z.coerce.number().int().positive().default(8788),
+  DASHBOARD_DB_PATH: z.string().default('data/dashboard.db'),
+  DASHBOARD_MARK_SEC: z.coerce.number().int().positive().default(300),
+  // Optional run window for the progress clock (ISO time + hours). Without it the clock starts at the first event.
+  RUN_STARTED_AT: z.string().datetime().optional(),
+  RUN_HOURS: z.coerce.number().positive().default(24),
 });
 
 export type Config = z.infer<typeof schema>;

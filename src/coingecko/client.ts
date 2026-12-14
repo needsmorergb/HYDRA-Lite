@@ -104,9 +104,14 @@ export class CoinGecko {
   }
 }
 
-/** Collapse addresses so call accounting groups by endpoint, not by token. */
+/** Collapse addresses and asset ids so call accounting groups by endpoint, not by token. */
 export function normalizePath(path: string): string {
-  return path.replace(/\/[1-9A-HJ-NP-Za-km-z]{32,44}(?=\/|$)/g, '/{addr}').replace(/\/0x[0-9a-fA-F]{40}(?=\/|$)/g, '/{addr}');
+  // One address or a comma-separated list (multi-token price reads) both count as one endpoint.
+  const b58 = '[1-9A-HJ-NP-Za-km-z]{32,44}';
+  const hex = '0x[0-9a-fA-F]{40}';
+  return path
+    .replace(new RegExp(`/(?:${b58}|${hex})(?:,(?:${b58}|${hex}))*(?=/|$)`, 'g'), '/{addr}')
+    .replace(/^\/rwas\/(?!list$)[^/]+/, '/rwas/{id}');
 }
 
 /** Shown wherever CoinGecko data is displayed (hackathon attribution rule). */
