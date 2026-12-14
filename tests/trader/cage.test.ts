@@ -2,7 +2,7 @@ import { resetDerivativesCache } from '../../src/scouts/derivatives.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkProposal } from '../../src/cage/index.js';
 import type { Candidate, Proposal } from '../../src/types.js';
-import { cand, MINT, perpCand, pos, setup } from './helpers.js';
+import { cand, liquidCand, MINT, perpCand, pos, setup } from './helpers.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -65,7 +65,33 @@ describe('cage entry refusals', () => {
     const unknown = cand({ liquidityUsd: null });
     expect((await checkProposal(ctx, prop(unknown), unknown, 'paper')).code).toBe('low_liquidity');
     const weak = cand({ evidence: [{ endpoint: 'x', field: 'gt_score', value: 10 }] });
-    expect((await checkProposal(ctx, prop(weak), weak, 'paper')).code).toBe('low_gt_score');
+    expect(await checkProposal(ctx, prop(weak), weak, 'paper')).toMatchObject({ code: 'low_gt_score', detail: 'gt_score 10 < 50 (strict tier)' });
+  });
+
+  it('GT floor: a liquid, active coin at GT 47.5 passes the GT rail and is allowed', async () => {
+    const { ctx } = setup();
+    const c = liquidCand(47.5);
+    expect(await checkProposal(ctx, prop(c), c, 'paper')).toMatchObject({ allowed: true, code: 'ok' });
+  });
+
+  it('GT floor: the same coin thinned (liquidity, h1 txns or volume) is low_gt_score on the strict tier', async () => {
+    const { ctx } = setup();
+    const thinned = [liquidCand(47.5, { liquidityUsd: 200_000 }), liquidCand(47.5, {}, { buys: 10, sells: 40 }), liquidCand(47.5, { volume24hUsd: 50_000 })];
+    for (const c of thinned) {
+      expect(await checkProposal(ctx, prop(c), c, 'paper')).toMatchObject({ allowed: false, code: 'low_gt_score', detail: 'gt_score 47.5 < 50 (strict tier)' });
+    }
+  });
+
+  it('GT floor: a liquid coin at GT 39 is low_gt_score on the liquid tier', async () => {
+    const { ctx } = setup();
+    const c = liquidCand(39);
+    expect(await checkProposal(ctx, prop(c), c, 'paper')).toMatchObject({ allowed: false, code: 'low_gt_score', detail: 'gt_score 39 < 40 (liquid tier)' });
+  });
+
+  it('GT floor: a thin coin at GT 55 is allowed, as before', async () => {
+    const { ctx } = setup();
+    const c = liquidCand(55, { liquidityUsd: 100_000 });
+    expect(await checkProposal(ctx, prop(c), c, 'paper')).toMatchObject({ allowed: true, code: 'ok' });
   });
 
   it('no_cash when paper cash is below $5, and clamps to available cash', async () => {

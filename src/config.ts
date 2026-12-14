@@ -38,6 +38,11 @@ const schema = z.object({
   DAILY_LOSS_LIMIT_USD: z.coerce.number().positive().default(100),
   MIN_LIQUIDITY_USD: z.coerce.number().nonnegative().default(25000),
   MIN_GT_SCORE: z.coerce.number().min(0).max(100).default(50),
+  /** Liquidity-tiered GT floor (see src/cage/gt.ts): an established, active, liquid coin needs only this GT score. */
+  MIN_GT_SCORE_LIQUID: z.coerce.number().min(0).max(100).default(40),
+  LIQUID_TIER_USD: z.coerce.number().nonnegative().default(250000),
+  LIQUID_TIER_MIN_TX_H1: z.coerce.number().int().nonnegative().default(100),
+  LIQUID_TIER_MIN_TURNOVER: z.coerce.number().nonnegative().default(0.1),
   MAX_PRICE_GAP_BPS: z.coerce.number().int().positive().default(300),
   MAX_SLIPPAGE_BPS: z.coerce.number().int().positive().default(150),
   KILL_SWITCH: bool,

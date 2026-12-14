@@ -131,6 +131,28 @@ export function cand(over: Partial<Candidate> = {}): Candidate {
   };
 }
 
+/** h1 transaction evidence rows as spot discovery writes them (null writes the row with a null value). */
+export function txRows(buys: number | null, sells: number | null) {
+  const endpoint = '/onchain/networks/solana/pools/{addr}';
+  return [
+    { endpoint, field: 'transactions.h1.buys', value: buys },
+    { endpoint, field: 'transactions.h1.sells', value: sells },
+  ];
+}
+
+/**
+ * A verified, established spot coin shaped like GIGA: $934k liquidity, $500k 24h volume, 15 + 90 h1 txns, healthy chart.
+ * `gt` is its GT score; `buys`/`sells` override the h1 txns.
+ */
+export function liquidCand(gt: number, over: Partial<Candidate> = {}, { buys = 15, sells = 90 } = {}): Candidate {
+  const now = Date.now();
+  return cand({
+    liquidityUsd: 934_000, volume24hUsd: 500_000,
+    evidence: [...txRows(buys, sells), { endpoint: '/onchain/networks/solana/tokens/{addr}/info', field: 'gt_score', value: gt }, ...chartRows(candlesFrom(HEALTHY_CLOSES, now), now)],
+    ...over,
+  });
+}
+
 export function perpCand(over: Partial<Candidate> = {}): Candidate {
   return cand({ id: 'perp:SOL-PERP', kind: 'perp', symbol: 'SOL-PERP', name: 'SOL perp', mint: null, perpMarket: 'SOL-PERP@drift_protocol', priceUsd: 100, liquidityUsd: null, source: 'perps', evidence: [], ...over });
 }

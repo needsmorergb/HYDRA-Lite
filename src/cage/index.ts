@@ -4,6 +4,7 @@ import { jupQuote, USDC_DECIMALS, USDC_MINT, usdToUnits } from '../exec/jupiter.
 import { perpPrices, tokenDecimals, tokenPrices } from '../exec/prices.js';
 import { selectivityCheck } from '../learning/gate.js';
 import { chartCheck } from './chart.js';
+import { gtFloor } from './gt.js';
 import type { Candidate, CageVerdict, Mode, Proposal } from '../types.js';
 
 /**
@@ -12,6 +13,7 @@ import type { Candidate, CageVerdict, Mode, Proposal } from '../types.js';
  * Entry codes: kill_switch, daily_loss, bad_size, not_verified, stale_candidate, side_not_allowed, already_open,
  * max_positions, low_liquidity, low_gt_score, chart_unseen, chart_farm, chart_dump, chart_bleed, chart_distribution, perp_not_real, real_daily_cap, no_cash, cooldown, learned_block, no_mint,
  * no_reference_price, no_buy_route, price_gap, no_sell_route, sell_impact, no_perp_price. Allowed: ok.
+ * low_gt_score uses the shared gtFloor (gt.ts): MIN_GT_SCORE, or MIN_GT_SCORE_LIQUID for a liquid, active coin; no gt_score evidence is not refused here.
  * The chart_* codes are spot only (see chart.ts): they read the 5m candles the trader already fetched, no extra call.
  * cooldown and learned_block come from the learning gate: it runs after every rail above and can only add a refusal.
  * Exit codes: exit_ok, no_such_position.
@@ -54,8 +56,9 @@ export async function checkProposal(ctx: Ctx, proposal: Proposal, candidate: Can
       return deny(proposal, 'low_liquidity', `liquidity ${candidate.liquidityUsd ?? 'unknown'} USD < ${cfg.MIN_LIQUIDITY_USD}`);
     }
     const gt = candidate.evidence.find((e) => e.field === 'gt_score');
-    if (gt && typeof gt.value === 'number' && gt.value < cfg.MIN_GT_SCORE) {
-      return deny(proposal, 'low_gt_score', `gt_score ${gt.value} < ${cfg.MIN_GT_SCORE}`);
+    if (gt && typeof gt.value === 'number') {
+      const { floor, tier } = gtFloor(cfg, candidate);
+      if (gt.value < floor) return deny(proposal, 'low_gt_score', `gt_score ${gt.value} < ${floor} (${tier} tier)`);
     }
   }
   if (candidate.kind === 'spot') {

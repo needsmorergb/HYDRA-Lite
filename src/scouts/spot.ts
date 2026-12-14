@@ -2,6 +2,7 @@ import type { Ctx } from '../context.js';
 import type { Candidate, Evidence } from '../types.js';
 import { clamp, guardTick, indexIncluded, isRateLimit, num, QUOTE_MINTS, related, round, type JsonApiList, type JsonApiResource } from './util.js';
 import { CoinGeckoError } from '../coingecko/client.js';
+import { gtFloor } from '../cage/gt.js';
 
 const NET = '/onchain/networks/solana';
 /** A verified or rejected candidate is only re-queued for verification after this long. */
@@ -11,6 +12,16 @@ const MAX_TOP10_PCT = 60;
 const VERIFY_BATCH = 5;
 /** Consecutive non-404 failures after which a candidate is rejected instead of retried forever. */
 const MAX_VERIFY_FAILURES = 3;
+/**
+ * Established Coins lane (megafilter, pro). Liquidity floor is cfg.LIQUID_TIER_USD, so everything it finds can
+ * qualify for the liquid GT tier. No `checks` filter: GT is judged by the shared gtFloor at verify, not by CoinGecko.
+ */
+const ESTABLISHED_MIN_VOL_USD = 500_000;
+/** Pool age floor in hours (megafilter `pool_created_hour_min` = minimum pool age). */
+const ESTABLISHED_MIN_POOL_AGE_H = 24;
+const ESTABLISHED_MAX_FDV_USD = 300_000_000;
+/** Megafilter `tx_count_min`, over an explicit `tx_count_duration` of 24h. */
+const ESTABLISHED_MIN_TX_24H = 2000;
 
 // ---------------------------------------------------------------- discovery
 
@@ -19,11 +30,29 @@ interface Source {
   path: string;
   params: (ctx: Ctx) => Record<string, string | number>;
   proOnly: boolean;
+  /** Drop pools whose reserve_in_usd is null or under cfg.MIN_LIQUIDITY_USD before they become candidates. */
+  liquidityFloor?: boolean;
 }
 
 const SOURCES: Source[] = [
   { name: 'trending_5m', path: `${NET}/trending_pools`, params: () => ({ duration: '5m', include: 'base_token,quote_token' }), proOnly: false },
-  { name: 'new_pools', path: `${NET}/new_pools`, params: () => ({ include: 'base_token,quote_token' }), proOnly: false },
+  {
+    name: 'established',
+    path: '/onchain/pools/megafilter',
+    params: (ctx) => ({
+      networks: 'solana',
+      include: 'base_token,quote_token',
+      sort: 'h24_tx_count_desc',
+      reserve_in_usd_min: ctx.cfg.LIQUID_TIER_USD,
+      h24_volume_usd_min: ESTABLISHED_MIN_VOL_USD,
+      pool_created_hour_min: ESTABLISHED_MIN_POOL_AGE_H,
+      fdv_usd_max: ESTABLISHED_MAX_FDV_USD,
+      tx_count_min: ESTABLISHED_MIN_TX_24H,
+      tx_count_duration: '24h',
+    }),
+    proOnly: true,
+  },
+  { name: 'new_pools', path: `${NET}/new_pools`, params: () => ({ include: 'base_token,quote_token' }), proOnly: false, liquidityFloor: true },
   { name: 'trending_1h', path: `${NET}/trending_pools`, params: () => ({ duration: '1h', include: 'base_token,quote_token' }), proOnly: false },
   {
     name: 'megafilter',
@@ -44,7 +73,10 @@ const SOURCES: Source[] = [
 const rotation = new WeakMap<object, number>();
 
 /**
- * Spot discovery: ONE source per tick, rotating trending 5m -> new pools -> trending 1h (-> megafilter on pro).
+ * Spot discovery: ONE source per tick, rotating
+ *   pro:  trending 5m -> established -> new pools -> trending 1h -> megafilter
+ *   demo: trending 5m -> new pools -> trending 1h
+ * `established` sits second so the first poll after a restart lands one tick (about 1 minute) in.
  * Max calls per tick: 1.
  */
 export async function spotDiscoveryTick(ctx: Ctx): Promise<void> {
@@ -54,18 +86,24 @@ export async function spotDiscoveryTick(ctx: Ctx): Promise<void> {
     rotation.set(ctx.store, n + 1);
     const src = usable[n % usable.length]!;
     const doc = await ctx.cg.get<JsonApiList>(src.path, src.params(ctx), 'discovery');
-    const found = poolsToCandidates(ctx, doc, src);
+    const { found, underFloor, stocks } = poolsToCandidates(ctx, doc, src);
     let written = 0;
     for (const c of found) if (applyDiscovered(ctx, c)) written++;
-    ctx.log('spot-discovery', `${src.name}: ${found.length} candidates, ${written} written`);
+    const extra = `${src.liquidityFloor ? `, ${underFloor} under floor` : ''}${stocks ? `, ${stocks} stock skipped` : ''}`;
+    ctx.log('spot-discovery', `${src.name}: ${found.length} candidates, ${written} written${extra}`);
   });
 }
 
-/** Convert a pools response into one candidate per mint (deepest pool wins). */
-function poolsToCandidates(ctx: Ctx, doc: JsonApiList, src: Source): Candidate[] {
+/**
+ * Convert a pools response into one candidate per mint (deepest pool wins).
+ * Skips pools under the liquidity floor (sources with `liquidityFloor`) and mints the stock scout already owns.
+ */
+function poolsToCandidates(ctx: Ctx, doc: JsonApiList, src: Source): { found: Candidate[]; underFloor: number; stocks: number } {
   const inc = indexIncluded(doc);
   const best = new Map<string, Candidate>();
   const now = Date.now();
+  let underFloor = 0;
+  const stockMints = new Set<string>();
   for (const pool of doc.data ?? []) {
     const a = pool.attributes ?? {};
     const baseTok = related(pool, 'base_token', inc);
@@ -85,13 +123,25 @@ function poolsToCandidates(ctx: Ctx, doc: JsonApiList, src: Source): Candidate[]
     } else continue; // SOL/USDC style pair: nothing to propose
     const mint: string | undefined = tok?.attributes?.address;
     if (!mint || QUOTE_MINTS.has(mint)) continue;
-    const poolAddr: string = a.address ?? pool.id.replace(/^solana_/, '');
     const liq = num(a.reserve_in_usd);
+    if (src.liquidityFloor && (liq === null || liq < ctx.cfg.MIN_LIQUIDITY_USD)) {
+      underFloor++;
+      continue;
+    }
+    // Tokenized stocks belong to the stock scout.
+    if (stockMints.has(mint) || ctx.store.getCandidate(`stock:${mint}`)) {
+      stockMints.add(mint);
+      continue;
+    }
+    const poolAddr: string = a.address ?? pool.id.replace(/^solana_/, '');
     const vol = num(a.volume_usd?.h24);
     const price = num(a[priceKey]);
     const buys1h = num(a.transactions?.h1?.buys);
     const sells1h = num(a.transactions?.h1?.sells);
     const chg1h = num(a.price_change_percentage?.h1);
+    const buys24h = num(a.transactions?.h24?.buys);
+    const sells24h = num(a.transactions?.h24?.sells);
+    const createdAt = typeof a.pool_created_at === 'string' && a.pool_created_at ? a.pool_created_at : null;
     const prev = best.get(mint);
     if (prev && (prev.liquidityUsd ?? 0) >= (liq ?? 0)) continue;
 
@@ -103,6 +153,8 @@ function poolsToCandidates(ctx: Ctx, doc: JsonApiList, src: Source): Candidate[]
       { endpoint: src.path, field: 'transactions.h1.sells', value: sells1h },
       { endpoint: src.path, field: 'price_change_percentage.h1', value: chg1h },
     ];
+    if (buys24h !== null && sells24h !== null) ev.push({ endpoint: src.path, field: 'transactions.h24', value: buys24h + sells24h });
+    if (createdAt) ev.push({ endpoint: src.path, field: 'pool_created_at', value: createdAt });
     best.set(mint, {
       id: `spot:${mint}`,
       kind: 'spot',
@@ -123,7 +175,7 @@ function poolsToCandidates(ctx: Ctx, doc: JsonApiList, src: Source): Candidate[]
       updatedAt: now,
     });
   }
-  return [...best.values()];
+  return { found: [...best.values()], underFloor, stocks: stockMints.size };
 }
 
 /**
@@ -284,7 +336,8 @@ function screen(ctx: Ctx, c: Candidate, a: Record<string, any>): { code: string;
   if (freezeA === 'unknown') return { code: 'freeze_authority_unknown', detail: 'freeze_authority not reported' };
   if (a.is_honeypot === true) return { code: 'honeypot', detail: 'is_honeypot=true' };
   const gt = num(a.gt_score);
-  if (gt === null || gt < ctx.cfg.MIN_GT_SCORE) return { code: 'gt_score_low', detail: `gt_score=${gt} < ${ctx.cfg.MIN_GT_SCORE}` };
+  const { floor, tier } = gtFloor(ctx.cfg, c);
+  if (gt === null || gt < floor) return { code: 'gt_score_low', detail: `gt_score=${gt} < ${floor} (${tier} tier)` };
   const top10 = num(a.holders?.distribution_percentage?.top_10);
   if (top10 === null) return { code: 'holders_unknown', detail: 'top-10 holder share not reported' };
   if (top10 > MAX_TOP10_PCT) return { code: 'top10_concentrated', detail: `top_10=${top10}% > ${MAX_TOP10_PCT}%` };
