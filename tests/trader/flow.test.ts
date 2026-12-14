@@ -62,7 +62,7 @@ describe('trader tick', () => {
   it('checks pool candles before entry: ohlcv numbers reach the prompt and the entry snapshot', async () => {
     const { ctx, store, market } = setup();
     const POOL = '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2';
-    store.upsertCandidate(cand({ pool: POOL }));
+    store.upsertCandidate(cand({ pool: POOL, evidence: [{ endpoint: '/onchain/networks/solana/tokens/{addr}/info', field: 'gt_score', value: 80 }] })); // no candle rows yet: the tick fetches them
     const now = Math.floor(Date.now() / 1000);
     // newest first, like CoinGecko: a steady climb over the last 8 candles
     market.ohlcv = { data: { attributes: { ohlcv_list: Array.from({ length: 8 }, (_, i) => [now - i * 300, 1 - i * 0.01, 1.01 - i * 0.01, 0.99 - i * 0.01, 1 - i * 0.01 + 0.005, 1000]) } } };
@@ -85,14 +85,18 @@ describe('trader tick', () => {
     expect(store.callsToday()).toContainEqual({ endpoint: '/onchain/networks/solana/pools/{addr}/ohlcv/minute', calls: 1 });
   });
 
-  it('a pool with no candles still reaches the trader, with the sparse note', async () => {
+  it('a pool with no candles still reaches the trader with the note, and the cage refuses the blind spot buy', async () => {
     const { ctx, store, market } = setup();
-    store.upsertCandidate(cand({ pool: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2' }));
+    store.upsertCandidate(cand({ pool: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2', evidence: [{ endpoint: '/onchain/networks/solana/tokens/{addr}/info', field: 'gt_score', value: 80 }] }));
     market.ohlcv = { data: { attributes: { ohlcv_list: [] } } };
-    market.llmContent = llm([]);
+    market.llmContent = llm([enter(`spot:${MINT}`)]);
     await traderTick(ctx);
     expect(market.llmCalls).toBe(1);
     expect(market.llmBody).toContain('no candles returned');
+    expect(store.listPositions()).toHaveLength(0);
+    const v = store.recentDecisions()[0]!.verdict!;
+    expect(v.code).toBe('chart_unseen');
+    expect(v.detail).toMatch(/no candles returned/);
   });
 
   it('take profit and time stop; nothing happens inside the bands', async () => {

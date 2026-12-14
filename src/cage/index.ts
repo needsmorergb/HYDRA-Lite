@@ -3,14 +3,16 @@ import type { Ctx } from '../context.js';
 import { jupQuote, USDC_DECIMALS, USDC_MINT, usdToUnits } from '../exec/jupiter.js';
 import { perpPrices, tokenDecimals, tokenPrices } from '../exec/prices.js';
 import { selectivityCheck } from '../learning/gate.js';
+import { chartCheck } from './chart.js';
 import type { Candidate, CageVerdict, Mode, Proposal } from '../types.js';
 
 /**
  * The risk cage. Deterministic: the LLM proposes, this code decides. Every refusal has a stable code.
  *
  * Entry codes: kill_switch, daily_loss, bad_size, not_verified, stale_candidate, side_not_allowed, already_open,
- * max_positions, low_liquidity, low_gt_score, perp_not_real, real_daily_cap, no_cash, cooldown, learned_block, no_mint,
+ * max_positions, low_liquidity, low_gt_score, chart_unseen, chart_farm, chart_dump, chart_bleed, chart_distribution, perp_not_real, real_daily_cap, no_cash, cooldown, learned_block, no_mint,
  * no_reference_price, no_buy_route, price_gap, no_sell_route, sell_impact, no_perp_price. Allowed: ok.
+ * The chart_* codes are spot only (see chart.ts): they read the 5m candles the trader already fetched, no extra call.
  * cooldown and learned_block come from the learning gate: it runs after every rail above and can only add a refusal.
  * Exit codes: exit_ok, no_such_position.
  */
@@ -55,6 +57,10 @@ export async function checkProposal(ctx: Ctx, proposal: Proposal, candidate: Can
     if (gt && typeof gt.value === 'number' && gt.value < cfg.MIN_GT_SCORE) {
       return deny(proposal, 'low_gt_score', `gt_score ${gt.value} < ${cfg.MIN_GT_SCORE}`);
     }
+  }
+  if (candidate.kind === 'spot') {
+    const chart = chartCheck(candidate, Date.now());
+    if (chart) return deny(proposal, chart.code, chart.detail);
   }
 
   // Size: clamp, never exceed.

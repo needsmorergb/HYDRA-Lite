@@ -21,6 +21,9 @@ export interface EntryMetrics {
   top10Pct: number | null;
   profitableTraders: number | null;
   recentBuySellUsdRatio: number | null;
+  /** Mean USD per trade in the sampled recent trades: a few cents to a few dollars is bot (farm) volume. */
+  recentAvgTradeUsd: number | null;
+  recentTrades: number | null;
   scoutScore: number | null;
   /** 5m pool candles at entry (CoinGecko OHLCV, last 2 h). Null on trades from before the candle check. */
   candleCount: number | null;

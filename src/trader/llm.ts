@@ -15,7 +15,7 @@ Rules:
   - Do not chase a vertical move: a large ohlcv.from_low_pct with the close near the top of the range (ohlcv.range_pos_pct near 100) after several green candles means you would be buying the top.
   - Treat a large ohlcv.upper_wick_pct (sellers rejecting the highs) as exhaustion, more so with ohlcv.vol_trend "fading".
   - Do not catch a falling knife: negative ohlcv.mom3_pct and ohlcv.mom6_pct, a deep negative ohlcv.from_high_pct and "expanding" volume mean sellers are in control.
-  - ohlcv.sparse true or an ohlcv.note means little or no candle history (a brand-new pool, a stale or failed read): treat the structure as unknown and size down or skip.
+  - ohlcv.sparse true or an ohlcv.note means little or no candle history (a brand-new pool, a stale or failed read): treat the structure as unknown: the cage refuses a spot buy on a chart it has not seen; size a stock down or skip it.
 - Consider exiting a position early if its thesis has broken. Stops, take-profit and time stop are handled by code; you do not need to repeat them.
 - If rails.killSwitch is true, entries will be refused; only exit or skip.
 

@@ -6,6 +6,7 @@ import type { Ctx } from '../../src/context.js';
 import { Store } from '../../src/db.js';
 import { clearDecimalsCache } from '../../src/exec/prices.js';
 import { resetDerivativesCache } from '../../src/scouts/derivatives.js';
+import { candleEvidence, ohlcvPath, summarize, type Candle } from '../../src/scouts/candles.js';
 import type { Candidate, Position } from '../../src/types.js';
 
 export const MINT = 'So11111111111111111111111111111111111111112';
@@ -92,12 +93,40 @@ export function setup(over: Record<string, string> = {}) {
   return { ctx, store, market, cfg };
 }
 
+/**
+ * 5m candles from a list of closes, ending a minute before `now`. Each candle opens at the previous close; wicks are
+ * `wick` (fraction) beyond the body unless `shape` says otherwise. Volume is `vol` per candle.
+ */
+export function candlesFrom(
+  closes: number[],
+  now = Date.now(),
+  shape: (i: number, k: Candle) => Partial<Candle> = () => ({}),
+  { wick = 0.006, vol = 1000, open = closes[0]! * 0.99 } = {},
+): Candle[] {
+  const end = now - 60_000;
+  return closes.map((c, i) => {
+    const o = i === 0 ? open : closes[i - 1]!;
+    const k: Candle = { t: end - (closes.length - 1 - i) * 300_000, o, h: Math.max(o, c) * (1 + wick), l: Math.min(o, c) * (1 - wick), c, v: vol };
+    return { ...k, ...shape(i, k) };
+  });
+}
+
+/** A healthy, tradeable uptrend: higher highs with real red pullback candles, steady volume, small wicks. */
+export const HEALTHY_CLOSES = [
+  1.0, 1.02, 1.01, 1.04, 1.06, 1.04, 1.07, 1.09, 1.08, 1.11, 1.13, 1.1, 1.12, 1.15, 1.17, 1.14, 1.16, 1.19, 1.21, 1.18, 1.17, 1.19, 1.2, 1.22,
+];
+
+/** Candle evidence rows as the trader's candle check writes them. */
+export function chartRows(candles: Candle[], now = Date.now(), fetchedAt = now) {
+  return candleEvidence(ohlcvPath('POOL'), summarize(candles, now), fetchedAt);
+}
+
 export function cand(over: Partial<Candidate> = {}): Candidate {
   const now = Date.now();
   return {
     id: `spot:${MINT}`, kind: 'spot', symbol: 'WSOL', name: 'Wrapped SOL', mint: MINT, pool: null, perpMarket: null,
     priceUsd: 1, liquidityUsd: 100_000, volume24hUsd: 500_000, status: 'verified', rejectReason: null, score: 80,
-    evidence: [{ endpoint: '/onchain/networks/solana/tokens/{addr}/info', field: 'gt_score', value: 80 }],
+    evidence: [{ endpoint: '/onchain/networks/solana/tokens/{addr}/info', field: 'gt_score', value: 80 }, ...chartRows(candlesFrom(HEALTHY_CLOSES, now), now)],
     source: 'spot-verify', firstSeenAt: now, updatedAt: now, ...over,
   };
 }

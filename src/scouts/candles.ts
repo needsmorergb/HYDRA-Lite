@@ -67,6 +67,10 @@ export interface CandleSummary {
   mom6Pct: number | null;
   /** Green candles among the last 6. */
   greenOf6: number | null;
+  /** Green candles as % of the whole window. */
+  greenPct: number | null;
+  /** Worst single candle in the window, close vs open % (0 when no candle closed red). */
+  maxRedPct: number | null;
   direction: 'up' | 'down' | 'flat' | null;
   /** Mean upper wick of the last 3 candles as % of each candle's range (sellers rejecting the highs). */
   upperWickPct: number | null;
@@ -81,7 +85,7 @@ export function summarize(candles: Candle[], now: number): CandleSummary {
   const n = candles.length;
   const out: CandleSummary = {
     count: n, sparse: n < CANDLES.minForStructure, note: null, lastCandleAgeMin: null, lastClose: null, rangeHigh: null, rangeLow: null,
-    fromHighPct: null, fromLowPct: null, rangePosPct: null, mom3Pct: null, mom6Pct: null, greenOf6: null, direction: null,
+    fromHighPct: null, fromLowPct: null, rangePosPct: null, mom3Pct: null, mom6Pct: null, greenOf6: null, greenPct: null, maxRedPct: null, direction: null,
     upperWickPct: null, lastUpperWickPct: null, volTrendRatio: null, volTrend: null,
   };
   if (n === 0) {
@@ -106,6 +110,8 @@ export function summarize(candles: Candle[], now: number): CandleSummary {
   if (n >= 6) {
     out.mom6Pct = round(((last.c - candles[n - 6]!.o) / candles[n - 6]!.o) * 100);
     out.greenOf6 = candles.slice(-6).filter((k) => k.c > k.o).length;
+    out.greenPct = round((candles.filter((k) => k.c > k.o).length / n) * 100, 1);
+    out.maxRedPct = round(Math.min(0, ...candles.map((k) => ((k.c - k.o) / k.o) * 100)));
     const before = candles.slice(Math.max(0, n - 12), n - 3);
     const avg = (ks: Candle[]) => ks.reduce((s, k) => s + k.v, 0) / ks.length;
     const prior = avg(before);
@@ -125,7 +131,7 @@ export function summarize(candles: Candle[], now: number): CandleSummary {
 const FIELD: Record<Exclude<keyof CandleSummary, 'note'>, string> = {
   count: 'count', sparse: 'sparse', lastCandleAgeMin: 'last_candle_age_min', lastClose: 'last_close', rangeHigh: 'range_high',
   rangeLow: 'range_low', fromHighPct: 'from_high_pct', fromLowPct: 'from_low_pct', rangePosPct: 'range_pos_pct', mom3Pct: 'mom3_pct',
-  mom6Pct: 'mom6_pct', greenOf6: 'green_of_6', direction: 'direction', upperWickPct: 'upper_wick_pct', lastUpperWickPct: 'last_upper_wick_pct',
+  mom6Pct: 'mom6_pct', greenOf6: 'green_of_6', greenPct: 'green_pct', maxRedPct: 'max_red_pct', direction: 'direction', upperWickPct: 'upper_wick_pct', lastUpperWickPct: 'last_upper_wick_pct',
   volTrendRatio: 'vol_trend_ratio', volTrend: 'vol_trend',
 };
 /** Evidence field names the entry snapshot reads (one reader: learning/features.ts entryMetrics). */
@@ -145,9 +151,35 @@ export function candleEvidence(endpoint: string, s: CandleSummary, fetchedAt: nu
   return ev;
 }
 
+export type StoredCandles = CandleSummary & { fetchedAt: number };
+
+/**
+ * The one reader of a candidate's candle rows (the inverse of candleEvidence; the last row of a field wins). Null when
+ * the candidate has never had its candles checked.
+ */
+export function readCandles(c: Pick<Candidate, 'evidence'>): StoredCandles | null {
+  const v = new Map<string, Evidence['value']>();
+  for (const e of c.evidence) if (e.field.startsWith(OHLCV_PREFIX)) v.set(e.field, e.value);
+  const at = v.get(`${OHLCV_PREFIX}fetched_at`);
+  if (typeof at !== 'number') return null;
+  const n = (k: keyof typeof FIELD) => num(v.get(OHLCV_FIELDS[k]));
+  const s = (k: keyof typeof FIELD) => {
+    const x = v.get(OHLCV_FIELDS[k]);
+    return typeof x === 'string' ? x : null;
+  };
+  const note = v.get(`${OHLCV_PREFIX}note`);
+  return {
+    fetchedAt: at, count: n('count') ?? 0, sparse: v.get(OHLCV_FIELDS.sparse) !== false, note: typeof note === 'string' ? note : null,
+    lastCandleAgeMin: n('lastCandleAgeMin'), lastClose: n('lastClose'), rangeHigh: n('rangeHigh'), rangeLow: n('rangeLow'),
+    fromHighPct: n('fromHighPct'), fromLowPct: n('fromLowPct'), rangePosPct: n('rangePosPct'), mom3Pct: n('mom3Pct'), mom6Pct: n('mom6Pct'),
+    greenOf6: n('greenOf6'), greenPct: n('greenPct'), maxRedPct: n('maxRedPct'),
+    direction: s('direction') as CandleSummary['direction'], upperWickPct: n('upperWickPct'), lastUpperWickPct: n('lastUpperWickPct'),
+    volTrendRatio: n('volTrendRatio'), volTrend: s('volTrend') as CandleSummary['volTrend'],
+  };
+}
+
 function fetchedAt(c: Candidate): number | null {
-  const row = c.evidence.find((e) => e.field === `${OHLCV_PREFIX}fetched_at`);
-  return typeof row?.value === 'number' ? row.value : null;
+  return readCandles(c)?.fetchedAt ?? null;
 }
 
 /** Replace a candidate's candle rows, re-reading it first so a scout write in between is not undone. updatedAt is kept. */

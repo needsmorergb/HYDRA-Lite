@@ -39,8 +39,8 @@ function closedTrade(
   });
   store.savePosition(p);
   if (o.top10 !== undefined) {
-    const candles = Object.entries(o.candles ?? {}).map(([field, value]) => ({ endpoint: '/onchain/networks/solana/pools/{addr}/ohlcv/minute', field, value }));
-    const c = cand({ evidence: [{ endpoint: '/x', field: 'holders.distribution_percentage.top_10', value: o.top10 }, ...candles] });
+    const candles = o.candles ? Object.entries({ 'ohlcv.fetched_at': o.closedAt - 21 * MIN, ...o.candles }).map(([field, value]) => ({ endpoint: '/onchain/networks/solana/pools/{addr}/ohlcv/minute', field, value })) : [];
+    const c = cand({ evidence: [{ endpoint: '/x', field: 'holders.distribution_percentage.top_10', value: o.top10 }, ...candles] }); // no default chart: only these rows
     store.event('trader', 'entered', { positionId: p.id, candidateId: p.candidateId, entryMetrics: entryMetrics(c) });
   }
   return p;

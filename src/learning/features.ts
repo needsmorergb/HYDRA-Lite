@@ -1,4 +1,4 @@
-import { OHLCV_FIELDS } from '../scouts/candles.js';
+import { readCandles } from '../scouts/candles.js';
 import type { Candidate, Position } from '../types.js';
 import type { EntryMetrics, ExitType, Features, HistoryFeatures, LearningCfg, NumericFeature, Predicate } from './types.js';
 
@@ -14,6 +14,9 @@ export function entryMetrics(c: Pick<Candidate, 'evidence' | 'liquidityUsd' | 'v
     const y = v.get(b);
     return x === undefined || y === undefined ? null : y === 0 ? (x > 0 ? 99 : null) : round(x / y, 3);
   };
+  const trades = (v.get('recent_trades.buy_count') ?? 0) + (v.get('recent_trades.sell_count') ?? 0);
+  const tradedUsd = v.get('recent_trades.buy_usd');
+  const k = readCandles(c);
   return {
     liquidityUsd: c.liquidityUsd,
     volume24hUsd: c.volume24hUsd,
@@ -23,19 +26,21 @@ export function entryMetrics(c: Pick<Candidate, 'evidence' | 'liquidityUsd' | 'v
     top10Pct: v.get('holders.distribution_percentage.top_10') ?? null,
     profitableTraders: v.get('traders_with_positive_realized_pnl') ?? null,
     recentBuySellUsdRatio: ratio('recent_trades.buy_usd', 'recent_trades.sell_usd'),
+    recentAvgTradeUsd: trades > 0 && tradedUsd !== undefined ? round((tradedUsd + (v.get('recent_trades.sell_usd') ?? 0)) / trades, 2) : null,
+    recentTrades: trades > 0 ? trades : null,
     scoutScore: c.score,
-    candleCount: v.get(OHLCV_FIELDS.count) ?? null,
-    candleFromHighPct: v.get(OHLCV_FIELDS.fromHighPct) ?? null,
-    candleFromLowPct: v.get(OHLCV_FIELDS.fromLowPct) ?? null,
-    candleMom3Pct: v.get(OHLCV_FIELDS.mom3Pct) ?? null,
-    candleUpperWickPct: v.get(OHLCV_FIELDS.upperWickPct) ?? null,
-    candleVolTrendRatio: v.get(OHLCV_FIELDS.volTrendRatio) ?? null,
+    candleCount: k ? k.count : null,
+    candleFromHighPct: k?.fromHighPct ?? null,
+    candleFromLowPct: k?.fromLowPct ?? null,
+    candleMom3Pct: k?.mom3Pct ?? null,
+    candleUpperWickPct: k?.upperWickPct ?? null,
+    candleVolTrendRatio: k?.volTrendRatio ?? null,
   };
 }
 
 export const EMPTY_METRICS: EntryMetrics = {
   liquidityUsd: null, volume24hUsd: null, h1BuySellRatio: null, h1ChangePct: null, gtScore: null, top10Pct: null,
-  profitableTraders: null, recentBuySellUsdRatio: null, scoutScore: null,
+  profitableTraders: null, recentBuySellUsdRatio: null, recentAvgTradeUsd: null, recentTrades: null, scoutScore: null,
   candleCount: null, candleFromHighPct: null, candleFromLowPct: null, candleMom3Pct: null, candleUpperWickPct: null, candleVolTrendRatio: null,
 };
 
@@ -80,6 +85,8 @@ export const FEATURE_LABELS: Record<NumericFeature, string> = {
   top10Pct: 'top-10 holders %',
   profitableTraders: 'profitable top traders',
   recentBuySellUsdRatio: 'recent buy/sell USD ratio',
+  recentAvgTradeUsd: 'average recent trade USD',
+  recentTrades: 'recent trades sampled',
   scoutScore: 'scout score',
   candleCount: '5m candles of history',
   candleFromHighPct: '% from the 2h candle high',

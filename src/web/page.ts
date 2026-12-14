@@ -145,7 +145,7 @@ footer p{margin:6px 0}
     <div class="steps">
       <div class="step"><b>1 · Scout</b><p>Three scouts read CoinGecko API data: new and trending Solana pools (GeckoTerminal onchain), tokenized stocks on Solana, and /derivatives. Every number keeps its source endpoint.</p></div>
       <div class="step"><b>2 · Trader</b><p>An LLM (<span id="model">—</span>) reads the evidence, checks each coin's 5-minute pool candles (CoinGecko OHLCV) for chased tops, wick rejection and falling knives, and proposes enter or exit, in writing, with reasons. It proposes; it does not decide.</p></div>
-      <div class="step"><b>3 · Cage</b><p>Deterministic risk rails approve or refuse every proposal with a code: <span id="railsline">—</span>.</p></div>
+      <div class="step"><b>3 · Cage</b><p>Deterministic risk rails approve or refuse every proposal with a code: <span id="railsline">—</span>. Spot buys also need a chart the cage has read, and are refused on farm (bot-made), spike-and-dump, bleeding or wick-distribution candles.</p></div>
     </div>
     <p class="mute" style="font-size:13px;margin:12px 0 0" id="funnelline"></p>
   </section>
@@ -187,7 +187,9 @@ const CODE={ok:'Approved',exit_ok:'Exit approved',max_positions:'Position limit 
   bad_size:'Invalid size',no_such_position:'No such position',side_not_allowed:'Side not allowed',perp_not_real:'Perps are paper only',
   real_daily_cap:'Real-money daily cap hit',cage_error:'Cage check failed (refused)',mint_authority_unknown:"Can't verify token safety",
   honeypot:'Honeypot risk',sell_impact:'Sell impact too high',no_sell_route:'No sell route',no_buy_route:'No buy route',
-  cooldown:'Cooling down after exit (learned)',learned_block:'Blocked by a learned lesson'};
+  cooldown:'Cooling down after exit (learned)',learned_block:'Blocked by a learned lesson',
+  chart_unseen:'Bad chart: not seen, no blind buys',chart_farm:'Bad chart: farm token (bot-made)',chart_dump:'Bad chart: spike-and-dump',
+  chart_bleed:'Bad chart: bleeding downtrend',chart_distribution:'Bad chart: sellers dumping into highs'};
 const codeLabel=c=>CODE[c]||'';
 const exitChip=r=>{if(!r)return'';if(r==='stop_loss')return'<span class="chip sl">Stop-loss hit</span>';
   if(r==='take_profit')return'<span class="chip tp">Take-profit hit</span>';if(r==='time_stop'||r==='max_hold')return'<span class="chip">Time limit reached</span>';
