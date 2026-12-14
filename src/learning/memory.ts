@@ -1,13 +1,13 @@
 import type { Store } from '../db.js';
 import type { Candidate } from '../types.js';
 import { cooldownFor, featuresFor, matches } from './features.js';
-import { blockingLesson } from './gate.js';
+import { blockingLesson, farmFlag } from './gate.js';
 import type { LearningCfg } from './types.js';
 
 /**
  * The trader's memory for one tick: its scorecard, active lessons, coins cooling down, and for each candidate the
  * lesson ids it matches. Small on purpose (lessons are capped), so the prompt never bloats. `hidden` holds the
- * candidates the cage would refuse anyway (cooling down, or matching a block lesson): the trader never sees them.
+ * candidates the cage would refuse anyway (cooling down, flagged as a farm, or matching a block lesson): the trader never sees them.
  */
 export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candidate[], now = Date.now()) {
   const run = store.lastLearningRun();
@@ -22,7 +22,7 @@ export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candida
     const f = featuresFor(c, closed, now);
     const hit = lessons.filter((l) => matches(l.predicate, f));
     if (hit.length) tags.set(c.id, hit.map((l) => l.id));
-    if (cd || (cfg.LEARNING_GATE && blockingLesson(hit, c, closed, now))) hidden.add(c.id);
+    if (cd || (cfg.LEARNING_GATE && (farmFlag(store, c) || blockingLesson(hit, c, closed, now)))) hidden.add(c.id);
   }
   const sc = run?.scorecard;
   const learning = {

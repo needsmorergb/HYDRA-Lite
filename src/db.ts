@@ -113,6 +113,17 @@ export class Store {
     return rows.map((r) => ({ proposal: JSON.parse(r.p) as Proposal, verdict: r.v ? (JSON.parse(r.v) as CageVerdict) : null }));
   }
 
+  /** The first cage refusal with `code` on this candidate (its mint), or null. Oldest first: when it was first flagged. */
+  firstRefusal(candidateId: string, code: string): { at: number; detail: string } | null {
+    const row = this.db
+      .prepare(
+        `SELECT v.created_at AS at, v.body AS v FROM verdicts v JOIN proposals p ON p.id = v.proposal_id
+         WHERE v.allowed = 0 AND v.code = ? AND json_extract(p.body, '$.candidateId') = ? ORDER BY v.created_at LIMIT 1`,
+      )
+      .get(code, candidateId) as { at: number; v: string } | undefined;
+    return row ? { at: row.at, detail: (JSON.parse(row.v) as CageVerdict).detail } : null;
+  }
+
   // --- positions --------------------------------------------------------
   savePosition(p: Position): void {
     this.db

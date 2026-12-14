@@ -24,7 +24,7 @@ Learning (your memory, distilled by code from your own closed trades):
 - learning.antiPatterns are conditions under which your past entries lost; learning.rules are conditions under which they won. Each has an id and cites its record.
 - Before proposing any entry, check the candidate against every antiPattern. candidate.learned lists the ids of the lessons it already matches. Do not enter a candidate that matches an antiPattern unless its evidence clearly differs from the losing trades; if you do, name the antiPattern id and the numbers that differ in reason.
 - Prefer candidates that match a rule and no antiPattern. When your expectancy is negative, be more selective: skip anything that is not clearly strong.
-- Coins in learning.cooldowns were exited recently, and candidates matching a "block" antiPattern are not shown either; the cage refuses both, so do not try to enter them.
+- Coins in learning.cooldowns were exited recently; candidates matching a "block" antiPattern, and coins the cage once flagged as a farm, are not shown either. The cage refuses all of them, so do not try to enter them.
 - Learning only makes you more selective. It never allows a larger size, more positions, or any change to the rails.
 
 Reply with JSON only, exactly:

@@ -23,6 +23,8 @@ export const COIN_BLOCK_WIN_RATE = 0.2;
 /** With no new close, reflect again after this long anyway (keeps the progression series moving). */
 /** A feature pattern (not a single coin) needs this many distinct coins before it may block rather than avoid. */
 export const BLOCK_MIN_COINS = 3;
+/** A feature pattern where one coin (by symbol) holds more than this share of the trades is that coin's lesson in disguise. */
+export const MAX_COIN_SHARE = 0.5;
 export const PERIODIC_MS = 30 * 60_000;
 
 const METRIC_FEATURES: (keyof EntryMetrics)[] = [
@@ -181,8 +183,10 @@ function candidateGroups(trades: TradeRecord[]): Group[] {
 
 /**
  * Turns closed trades into at most `LEARNING_MAX_LESSONS` lessons: at most one anti-pattern and one rule per feature,
- * one per repeat-losing coin, blocks first, then ranked by dollars explained. A feature pattern must span at least two coins (else it is
- * that coin's lesson in disguise), and blocks only when it spans `BLOCK_MIN_COINS`. Pure: same trades, same lessons.
+ * one per repeat-losing coin, blocks first, then ranked by dollars explained. Coins are counted by symbol, so one token
+ * under several mints (a farm's clones) is one coin. A feature pattern must span at least two coins and no coin may hold more
+ * than `MAX_COIN_SHARE` of its trades (else it is that coin's lesson in disguise); it blocks only when it spans
+ * `BLOCK_MIN_COINS`. Pure: same trades, same lessons.
  */
 export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number): Lesson[] {
   if (trades.length < MIN_TRADES_TO_LEARN) return [];
@@ -194,8 +198,10 @@ export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number): Less
     const n = g.members.length;
     if (n < MIN_SUPPORT || n > trades.length * MAX_COVERAGE) continue;
     const perCoin = g.predicate.feature === 'candidateId';
-    const coins = new Set(g.members.map((t) => t.candidateId)).size;
-    if (!perCoin && coins < 2) continue;
+    const perSymbol = new Map<string, number>();
+    for (const t of g.members) perSymbol.set(coinKey(t), (perSymbol.get(coinKey(t)) ?? 0) + 1);
+    const coins = perSymbol.size;
+    if (!perCoin && (coins < 2 || Math.max(...perSymbol.values()) > n * MAX_COIN_SHARE)) continue;
     const wins = g.members.filter(isWin).length;
     const losses = n - wins;
     const pnl = g.members.reduce((s, t) => s + t.pnlUsd, 0);
@@ -219,6 +225,9 @@ export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number): Less
   const blockFirst = (l: Lesson) => (l.severity === 'block' ? 0 : 1);
   return [...best.values()].sort((a, b) => blockFirst(a) - blockFirst(b) || b.score - a.score).slice(0, cfg.LEARNING_MAX_LESSONS);
 }
+
+/** One coin per symbol: a token relaunched or farmed under several mints still counts once. */
+const coinKey = (t: TradeRecord) => (t.symbol || t.candidateId).trim().toUpperCase();
 
 function lesson(
   g: Group,

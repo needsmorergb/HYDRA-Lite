@@ -7,7 +7,7 @@ import { Store } from '../../src/db.js';
 import { cooldownFor, entryMetrics } from '../../src/learning/features.js';
 import { selectivityCheck } from '../../src/learning/gate.js';
 import { traderMemory } from '../../src/learning/memory.js';
-import { learningTick, PERIODIC_MS, reflect, scorecard, tradeRecords } from '../../src/learning/reflect.js';
+import { learningTick, mine, PERIODIC_MS, reflect, scorecard, tradeRecords } from '../../src/learning/reflect.js';
 import { traderTick } from '../../src/trader/index.js';
 import { stripFences, SYSTEM_PROMPT } from '../../src/trader/llm.js';
 import type { Candidate, Position, Proposal } from '../../src/types.js';
@@ -155,6 +155,23 @@ describe('post-trade reflection', () => {
     expect(prefer?.predicate.op).toBe('lt');
   });
 
+  it('counts coins by symbol: a pattern one symbol dominates (> 50%, even across mints) is not a lesson', () => {
+    // Six winners at top-10 0.5%, six spread losers at 30%. Winners: UGR under two mints (4 trades) + DOOM (2).
+    const build = (winners: [string, string][]) => {
+      const store = new Store(':memory:');
+      const base = Date.now() - 48 * H;
+      winners.forEach(([coin, symbol], i) => closedTrade(store, { id: `w${i}`, coin, symbol, pnlUsd: 4, closedAt: base + i * 2 * H, top10: 0.5 }));
+      for (let i = 0; i < 6; i++) closedTrade(store, { id: `l${i}`, coin: `LOSE${i}`, symbol: `L${i}`, pnlUsd: -1, closedAt: base + i * 2 * H + H, top10: 30 });
+      return mine(tradeRecords(store, Date.now()), makeCfg(), Date.now());
+    };
+    const farmed = build([['UGRa', 'UGR'], ['UGRa', 'UGR'], ['UGRb', 'ugr'], ['UGRb', 'UGR'], ['DOOM', 'DOOM'], ['DOOM', 'DOOM']]);
+    expect(farmed.find((l) => l.kind === 'rule')).toBeUndefined(); // UGR holds 4/6 of every winning pattern
+    expect(farmed.find((l) => l.id === 'AP:top10Pct')).toBeDefined(); // the spread losers still teach
+
+    const spread = build([['A', 'A'], ['A', 'A'], ['B', 'B'], ['B', 'B'], ['C', 'C'], ['C', 'C']]);
+    expect(spread.find((l) => l.id === 'R:top10Pct')).toMatchObject({ kind: 'rule', wins: 6, losses: 0 });
+  });
+
   it('learns nothing from fewer than six closed trades', () => {
     const store = new Store(':memory:');
     for (let i = 0; i < 5; i++) closedTrade(store, { id: `t${i}`, coin: MINT, symbol: 'WSOL', pnlUsd: -1, closedAt: Date.now() - (10 - i) * H });
@@ -259,6 +276,41 @@ describe('learned block', () => {
   });
 });
 
+describe('sticky farm flag', () => {
+  const farmVerdict = (store: Store, c: Candidate, at = Date.now() - 60 * MIN) => {
+    const p = prop(c, { id: 'farm-1', createdAt: at });
+    store.addProposal(p);
+    store.addVerdict({ proposalId: p.id, allowed: false, code: 'chart_farm', detail: '300 recent trades average $8.31 each (under $10): bot volume', sizeUsd: 0 });
+  };
+
+  it('once the cage refused a mint as chart_farm, it stays refused (and hidden) even when its chart looks clean', async () => {
+    const { ctx, store } = setup();
+    const c = cand();
+    expect(await checkProposal(ctx, prop(c), c, 'paper')).toMatchObject({ allowed: true, code: 'ok' });
+    farmVerdict(store, c);
+    const v = await checkProposal(ctx, prop(c, { id: 'prop-2' }), c, 'paper');
+    expect(v).toMatchObject({ allowed: false, code: 'chart_farm', sizeUsd: 0 });
+    expect(v.detail).toMatch(/^flagged as a farm at .*bot volume.*stays refused this run$/);
+    expect(traderMemory(store, ctx.cfg, [c]).hidden.has(c.id)).toBe(true);
+    // Another mint is unaffected; an allowed or other-code verdict never flags.
+    const d = cand({ id: `spot:${OTHER}`, mint: OTHER, symbol: 'OK' });
+    store.addProposal(prop(d, { id: 'other' }));
+    store.addVerdict({ proposalId: 'other', allowed: false, code: 'chart_bleed', detail: 'down', sizeUsd: 0 });
+    expect(selectivityCheck(store, ctx.cfg, d)).toBeNull();
+    expect(store.firstRefusal(d.id, 'chart_farm')).toBeNull();
+  });
+
+  it('exits of a flagged mint are never blocked', async () => {
+    const { ctx, store } = setup();
+    const c = cand();
+    farmVerdict(store, c);
+    const open = pos({ id: 'held' });
+    store.savePosition(open);
+    const x = prop(c, { id: 'exit-1', action: 'exit', positionId: open.id });
+    expect(await checkProposal(ctx, x, c, 'paper')).toMatchObject({ allowed: true });
+  });
+});
+
 describe('cage invariant: learning only ever adds refusals', () => {
   /** Small seeded PRNG so the property run is reproducible. */
   function rng(seed: number) {
@@ -300,7 +352,7 @@ describe('cage invariant: learning only ever adds refusals', () => {
       // The gate sits after every rail and before the price checks, so a learned refusal may pre-empt a price refusal.
       if (!without.allowed) expect(withL.allowed, JSON.stringify({ i, withL, without })).toBe(false);
       if (withL.code !== without.code) {
-        expect(['cooldown', 'learned_block']).toContain(withL.code);
+        expect(['cooldown', 'chart_farm', 'learned_block']).toContain(withL.code);
         added++;
       }
 
@@ -352,6 +404,8 @@ describe('trader memory in the prompt', () => {
   it('every tick carries the scorecard, lessons and per-candidate lesson tags; blocked coins are hidden', async () => {
     const { ctx, store, market } = setup();
     history(store);
+    // Two more concentrated losers, so WSOL holds no more than half the concentration pattern (else it is WSOL's lesson).
+    [2, 3].forEach((i) => closedTrade(store, { id: `heavy-${i}`, coin: `HEAVY${i}`, symbol: `HV${i}`, pnlUsd: -1, closedAt: Date.now() - 40 * H + i * H, top10: 45 }));
     reflect(store, ctx.cfg, Date.now(), 'backfill');
     store.upsertCandidate(cand()); // WSOL: blocked by its lesson
     const hot = cand({ id: `spot:${OTHER}`, mint: OTHER, symbol: 'HOT', evidence: [{ endpoint: '/x', field: 'holders.distribution_percentage.top_10', value: 45 }] });
@@ -365,10 +419,10 @@ describe('trader memory in the prompt', () => {
       learning: { scorecard: { closedTrades: number; winRate: number; expectancyUsd: number }; antiPatterns: { id: string; severity: string }[]; rules: unknown[] };
       candidates: { id: string; learned?: string[] }[];
     };
-    expect(payload.learning.scorecard).toMatchObject({ closedTrades: 12, winRate: 0.4167 });
+    expect(payload.learning.scorecard).toMatchObject({ closedTrades: 14, winRate: 0.3571 });
     expect(payload.learning.antiPatterns.some((a) => a.id.startsWith('AP:coin:WSOL') && a.severity === 'block')).toBe(true);
     expect(payload.candidates.map((c) => c.id)).toEqual([`spot:${OTHER}`]); // WSOL hidden
-    expect(payload.learning.antiPatterns.find((a) => a.id === 'AP:top10Pct')?.severity).toBe('avoid'); // spans 3 coins, 1 win
+    expect(payload.learning.antiPatterns.find((a) => a.id === 'AP:top10Pct')?.severity).toBe('avoid'); // spans 5 coins, 1 win
     expect(payload.candidates[0]!.learned).toContain('AP:top10Pct'); // HOT matches the concentration anti-pattern
   });
 
