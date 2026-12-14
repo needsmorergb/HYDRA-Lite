@@ -20,7 +20,10 @@ const H = 60 * MIN;
 const OTHER = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 
 /** A closed paper trade with an entry snapshot event (the same record the trader writes on entry). */
-function closedTrade(store: Store, o: { id: string; coin: string; symbol: string; pnlUsd: number; closedAt: number; top10?: number; exit?: string }): Position {
+function closedTrade(
+  store: Store,
+  o: { id: string; coin: string; symbol: string; pnlUsd: number; closedAt: number; top10?: number; exit?: string; candles?: Record<string, number> },
+): Position {
   const p = pos({
     id: o.id,
     candidateId: `spot:${o.coin}`,
@@ -36,7 +39,8 @@ function closedTrade(store: Store, o: { id: string; coin: string; symbol: string
   });
   store.savePosition(p);
   if (o.top10 !== undefined) {
-    const c = cand({ evidence: [{ endpoint: '/x', field: 'holders.distribution_percentage.top_10', value: o.top10 }] });
+    const candles = Object.entries(o.candles ?? {}).map(([field, value]) => ({ endpoint: '/onchain/networks/solana/pools/{addr}/ohlcv/minute', field, value }));
+    const c = cand({ evidence: [{ endpoint: '/x', field: 'holders.distribution_percentage.top_10', value: o.top10 }, ...candles] });
     store.event('trader', 'entered', { positionId: p.id, candidateId: p.candidateId, entryMetrics: entryMetrics(c) });
   }
   return p;
@@ -127,6 +131,28 @@ describe('post-trade reflection', () => {
     const retired = store.listLessons('retired');
     expect(retired.map((l) => l.id).sort()).toEqual(second.retired.sort());
     expect(retired.every((l) => l.retiredAt === t1 + MIN)).toBe(true);
+  });
+
+  it('learns from candle setups: chasing vertical moves becomes a lesson that cites the candle feature', () => {
+    const store = new Store(':memory:');
+    const base = Date.now() - 48 * H;
+    // Four coins bought after a big run off the 2h low all lost; four bought near the low all won.
+    [0, 1, 2, 3].forEach((i) =>
+      closedTrade(store, { id: `chase-${i}`, coin: `CHASE${i}`, symbol: `CH${i}`, pnlUsd: -3, closedAt: base + i * 4 * H, top10: 20, candles: { 'ohlcv.from_low_pct': 60 + i * 5, 'ohlcv.count': 24 } }),
+    );
+    [0, 1, 2, 3].forEach((i) =>
+      closedTrade(store, { id: `base-${i}`, coin: `BASE${i}`, symbol: `BS${i}`, pnlUsd: 3, closedAt: base + i * 4 * H + H, top10: 20, candles: { 'ohlcv.from_low_pct': 3 + i, 'ohlcv.count': 24 } }),
+    );
+    const [rec] = tradeRecords(store, Date.now());
+    expect(rec!.features.candleFromLowPct).toBe(60);
+    const lessons = reflect(store, makeCfg(), Date.now(), 'backfill').lessons;
+    const chase = lessons.find((l) => l.kind === 'anti_pattern' && l.predicate.feature === 'candleFromLowPct');
+    expect(chase).toBeDefined();
+    expect(chase!.predicate.op).toBe('gte');
+    expect(chase!.tradeIds.sort()).toEqual(['chase-0', 'chase-1', 'chase-2', 'chase-3']);
+    expect(chase!.text).toMatch(/above the 2h candle low/);
+    const prefer = lessons.find((l) => l.kind === 'rule' && l.predicate.feature === 'candleFromLowPct');
+    expect(prefer?.predicate.op).toBe('lt');
   });
 
   it('learns nothing from fewer than six closed trades', () => {

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paperCash } from '../../src/account.js';
 import { exitTick } from '../../src/exits/index.js';
 import { traderTick } from '../../src/trader/index.js';
+import { SYSTEM_PROMPT } from '../../src/trader/llm.js';
 import { cand, fakeSwapTx, MINT, perpCand, pos, setup } from './helpers.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -56,6 +57,42 @@ describe('trader tick', () => {
     expect(closed[0]!.exitPrice).toBeCloseTo(0.8, 6);
     expect(closed[0]!.pnlUsd).toBeCloseTo(-8, 6);
     expect(paperCash(store, ctx.cfg)).toBeCloseTo(992, 6);
+  });
+
+  it('checks pool candles before entry: ohlcv numbers reach the prompt and the entry snapshot', async () => {
+    const { ctx, store, market } = setup();
+    const POOL = '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2';
+    store.upsertCandidate(cand({ pool: POOL }));
+    const now = Math.floor(Date.now() / 1000);
+    // newest first, like CoinGecko: a steady climb over the last 8 candles
+    market.ohlcv = { data: { attributes: { ohlcv_list: Array.from({ length: 8 }, (_, i) => [now - i * 300, 1 - i * 0.01, 1.01 - i * 0.01, 0.99 - i * 0.01, 1 - i * 0.01 + 0.005, 1000]) } } };
+    market.llmContent = llm([enter(`spot:${MINT}`, { reason: 'liquidity 100000, ohlcv from_high_pct -0.5, mom3 +2' })]);
+    await traderTick(ctx);
+
+    expect(SYSTEM_PROMPT).toMatch(/ohlcv/);
+    expect(market.llmBody).toContain('ohlcv.from_high_pct');
+    expect(market.llmBody).toContain('ohlcv.upper_wick_pct');
+    expect(store.listPositions('open')).toHaveLength(1);
+    const entered = store.recentEvents().find((e) => e.kind === 'entered')!.body as { entryMetrics: Record<string, number | null> };
+    expect(entered.entryMetrics.candleCount).toBe(8);
+    expect(entered.entryMetrics.candleFromHighPct).toEqual(expect.any(Number));
+    expect(entered.entryMetrics.candleMom3Pct).toBeGreaterThan(0);
+    expect(store.callsToday()).toContainEqual({ endpoint: '/onchain/networks/solana/pools/{addr}/ohlcv/minute', calls: 1 });
+
+    // Next tick inside the same 5-minute candle reuses the rows: no second OHLCV call.
+    market.llmContent = llm([]);
+    await traderTick(ctx);
+    expect(store.callsToday()).toContainEqual({ endpoint: '/onchain/networks/solana/pools/{addr}/ohlcv/minute', calls: 1 });
+  });
+
+  it('a pool with no candles still reaches the trader, with the sparse note', async () => {
+    const { ctx, store, market } = setup();
+    store.upsertCandidate(cand({ pool: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2' }));
+    market.ohlcv = { data: { attributes: { ohlcv_list: [] } } };
+    market.llmContent = llm([]);
+    await traderTick(ctx);
+    expect(market.llmCalls).toBe(1);
+    expect(market.llmBody).toContain('no candles returned');
   });
 
   it('take profit and time stop; nothing happens inside the bands', async () => {

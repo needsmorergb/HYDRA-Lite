@@ -27,6 +27,7 @@ export const PERIODIC_MS = 30 * 60_000;
 
 const METRIC_FEATURES: (keyof EntryMetrics)[] = [
   'h1BuySellRatio', 'h1ChangePct', 'gtScore', 'top10Pct', 'profitableTraders', 'recentBuySellUsdRatio', 'liquidityUsd', 'volume24hUsd', 'scoutScore',
+  'candleFromHighPct', 'candleFromLowPct', 'candleMom3Pct', 'candleUpperWickPct', 'candleVolTrendRatio', 'candleCount',
 ];
 /** History features use fixed, readable cut points; metrics use the data's own quantiles. */
 const FIXED_CUTS: Partial<Record<NumericFeature, number[]>> = {

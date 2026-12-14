@@ -28,10 +28,12 @@ export interface Market {
   /** The last request body sent to the LLM (to inspect the prompt). */
   llmBody: string | null;
   swapTx: string | null;
+  /** Pool OHLCV response body CoinGecko returns; null answers 404. */
+  ohlcv: unknown;
 }
 
 export function newMarket(): Market {
-  return { cgPrice: 1, jupPrice: 1, sellLoss: 0, buyRoute: true, sellRoute: true, decimals: 6, perpPrice: 100, llmContent: null, llmCalls: 0, llmBody: null, swapTx: null };
+  return { cgPrice: 1, jupPrice: 1, sellLoss: 0, buyRoute: true, sellRoute: true, decimals: 6, perpPrice: 100, llmContent: null, llmCalls: 0, llmBody: null, swapTx: null, ohlcv: null };
 }
 
 export function makeFetch(m: Market): typeof fetch {
@@ -43,6 +45,7 @@ export function makeFetch(m: Market): typeof fetch {
       if (path.includes('/onchain/simple/networks/solana/token_price/')) {
         return json({ data: { attributes: { token_prices: m.cgPrice === null ? {} : { [MINT]: String(m.cgPrice) } } } });
       }
+      if (/\/onchain\/networks\/solana\/pools\/[^/]+\/ohlcv\//.test(path)) return m.ohlcv === null ? json({}, 404) : json(m.ohlcv);
       if (path.includes('/onchain/networks/solana/tokens/')) return json({ data: { attributes: { decimals: m.decimals } } });
       if (path.endsWith('/derivatives')) {
         return json(m.perpPrice === null ? [] : [{ market: 'Drift Protocol', symbol: 'SOL-PERP', exchange_id: 'drift_protocol', price: String(m.perpPrice) }]);

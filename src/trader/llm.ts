@@ -11,6 +11,11 @@ Rules:
 - Spot and stock candidates are long only. Perps may be long or short.
 - Every enter and exit must cite concrete numbers from the candidate evidence or the position (liquidity, volume, score, price, P&L, hold time) in "reason". A reason without numbers will be dropped.
 - Size in USD, within rails.maxPositionUsd and rails.cashUsd. Prefer smaller sizes when evidence is mixed. Never exceed rails.maxEntriesPerTick entries.
+- Spot and stock candidates carry ohlcv.* evidence: 5-minute pool candles from CoinGecko for the last 2 hours. Check the candle structure before every entry and cite the ohlcv numbers you used in reason:
+  - Do not chase a vertical move: a large ohlcv.from_low_pct with the close near the top of the range (ohlcv.range_pos_pct near 100) after several green candles means you would be buying the top.
+  - Treat a large ohlcv.upper_wick_pct (sellers rejecting the highs) as exhaustion, more so with ohlcv.vol_trend "fading".
+  - Do not catch a falling knife: negative ohlcv.mom3_pct and ohlcv.mom6_pct, a deep negative ohlcv.from_high_pct and "expanding" volume mean sellers are in control.
+  - ohlcv.sparse true or an ohlcv.note means little or no candle history (a brand-new pool, a stale or failed read): treat the structure as unknown and size down or skip.
 - Consider exiting a position early if its thesis has broken. Stops, take-profit and time stop are handled by code; you do not need to repeat them.
 - If rails.killSwitch is true, entries will be refused; only exit or skip.
 

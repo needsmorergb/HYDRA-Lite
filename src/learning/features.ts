@@ -1,3 +1,4 @@
+import { OHLCV_FIELDS } from '../scouts/candles.js';
 import type { Candidate, Position } from '../types.js';
 import type { EntryMetrics, ExitType, Features, HistoryFeatures, LearningCfg, NumericFeature, Predicate } from './types.js';
 
@@ -23,12 +24,19 @@ export function entryMetrics(c: Pick<Candidate, 'evidence' | 'liquidityUsd' | 'v
     profitableTraders: v.get('traders_with_positive_realized_pnl') ?? null,
     recentBuySellUsdRatio: ratio('recent_trades.buy_usd', 'recent_trades.sell_usd'),
     scoutScore: c.score,
+    candleCount: v.get(OHLCV_FIELDS.count) ?? null,
+    candleFromHighPct: v.get(OHLCV_FIELDS.fromHighPct) ?? null,
+    candleFromLowPct: v.get(OHLCV_FIELDS.fromLowPct) ?? null,
+    candleMom3Pct: v.get(OHLCV_FIELDS.mom3Pct) ?? null,
+    candleUpperWickPct: v.get(OHLCV_FIELDS.upperWickPct) ?? null,
+    candleVolTrendRatio: v.get(OHLCV_FIELDS.volTrendRatio) ?? null,
   };
 }
 
 export const EMPTY_METRICS: EntryMetrics = {
   liquidityUsd: null, volume24hUsd: null, h1BuySellRatio: null, h1ChangePct: null, gtScore: null, top10Pct: null,
   profitableTraders: null, recentBuySellUsdRatio: null, scoutScore: null,
+  candleCount: null, candleFromHighPct: null, candleFromLowPct: null, candleMom3Pct: null, candleUpperWickPct: null, candleVolTrendRatio: null,
 };
 
 type Closed = Pick<Position, 'candidateId' | 'closedAt' | 'pnlUsd'>;
@@ -73,6 +81,12 @@ export const FEATURE_LABELS: Record<NumericFeature, string> = {
   profitableTraders: 'profitable top traders',
   recentBuySellUsdRatio: 'recent buy/sell USD ratio',
   scoutScore: 'scout score',
+  candleCount: '5m candles of history',
+  candleFromHighPct: '% from the 2h candle high',
+  candleFromLowPct: '% above the 2h candle low',
+  candleMom3Pct: 'last-3-candle move %',
+  candleUpperWickPct: 'upper-wick share of last 3 candles %',
+  candleVolTrendRatio: 'candle volume trend (recent/prior)',
   reentryMin: 'minutes since last exit on the same coin',
   prevPnlUsd: 'last P&L on the same coin (USD)',
   priorTrades: 'earlier trades on the same coin',

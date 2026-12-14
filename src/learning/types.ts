@@ -22,6 +22,13 @@ export interface EntryMetrics {
   profitableTraders: number | null;
   recentBuySellUsdRatio: number | null;
   scoutScore: number | null;
+  /** 5m pool candles at entry (CoinGecko OHLCV, last 2 h). Null on trades from before the candle check. */
+  candleCount: number | null;
+  candleFromHighPct: number | null;
+  candleFromLowPct: number | null;
+  candleMom3Pct: number | null;
+  candleUpperWickPct: number | null;
+  candleVolTrendRatio: number | null;
 }
 
 /** What this swarm already knew about the same coin at entry time, from its own closed trades. */

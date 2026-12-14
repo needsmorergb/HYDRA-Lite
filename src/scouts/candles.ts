@@ -1,0 +1,200 @@
+import type { Ctx } from '../context.js';
+import type { Candidate, Evidence } from '../types.js';
+import { isRateLimit, num, round } from './util.js';
+
+/**
+ * Pre-entry candle check: CoinGecko onchain pool OHLCV for every spot and Tokenized Stock candidate the trader is
+ * about to see. The summary is written onto the candidate as `ohlcv.*` evidence, so the trader cites it, the cage's
+ * learning gate and the entry snapshot read it through the one evidence reader, and reflection can learn from it.
+ *
+ * Calls: one per candidate with a pool, at most once per candle interval (the `ohlcv.fetched_at` row is the freshness
+ * marker; no separate cache). Lane `candles` sits behind exits and the cage in the shared rate budget.
+ */
+export const CANDLES = {
+  timeframe: 'minute',
+  aggregate: 5,
+  /** 24 x 5 min = the last 2 hours. */
+  limit: 24,
+  /** Fewer candles than this is a new or thin pool: metrics that need more history stay null. */
+  minForStructure: 6,
+} as const;
+export const CANDLE_LABEL = `${CANDLES.aggregate}m`;
+const TTL_MS = CANDLES.aggregate * 60_000;
+const NET = '/onchain/networks/solana';
+/** Every candle evidence field starts with this; a refresh replaces all of them. */
+export const OHLCV_PREFIX = 'ohlcv.';
+
+export interface Candle {
+  t: number; // candle open, ms epoch
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number; // USD volume
+}
+
+/** `data.attributes.ohlcv_list` rows ([unix sec, o, h, l, c, volume], newest first) to ascending candles. Bad rows are dropped. */
+export function parseOhlcv(doc: unknown): Candle[] {
+  const list = (doc as { data?: { attributes?: { ohlcv_list?: unknown } } } | null)?.data?.attributes?.ohlcv_list;
+  if (!Array.isArray(list)) return [];
+  const byT = new Map<number, Candle>();
+  for (const row of list) {
+    if (!Array.isArray(row) || row.length < 5) continue;
+    const [t, o, h, l, c, v] = row.map(num);
+    if (t == null || o == null || h == null || l == null || c == null) continue;
+    if (o <= 0 || h <= 0 || l <= 0 || c <= 0 || h < l) continue;
+    byT.set(t * 1000, { t: t * 1000, o, h, l, c, v: v != null && v >= 0 ? v : 0 });
+  }
+  return [...byT.values()].sort((a, b) => a.t - b.t);
+}
+
+export interface CandleSummary {
+  count: number;
+  sparse: boolean;
+  note: string | null;
+  lastCandleAgeMin: number | null;
+  lastClose: number | null;
+  rangeHigh: number | null;
+  rangeLow: number | null;
+  /** Last close vs the window high, % (0 = at the high, -20 = 20% under it). */
+  fromHighPct: number | null;
+  /** Last close vs the window low, % (how far it has already run). */
+  fromLowPct: number | null;
+  /** Where the last close sits in the window range, 0 (low) .. 100 (high). */
+  rangePosPct: number | null;
+  /** Close now vs the open 3 / 6 candles ago, %. */
+  mom3Pct: number | null;
+  mom6Pct: number | null;
+  /** Green candles among the last 6. */
+  greenOf6: number | null;
+  direction: 'up' | 'down' | 'flat' | null;
+  /** Mean upper wick of the last 3 candles as % of each candle's range (sellers rejecting the highs). */
+  upperWickPct: number | null;
+  lastUpperWickPct: number | null;
+  /** Mean volume of the last 3 candles / mean of the (up to 9) before them. */
+  volTrendRatio: number | null;
+  volTrend: 'expanding' | 'fading' | 'steady' | null;
+}
+
+/** Deterministic candle structure. Never throws: empty or sparse input gives nulls and a note saying so. */
+export function summarize(candles: Candle[], now: number): CandleSummary {
+  const n = candles.length;
+  const out: CandleSummary = {
+    count: n, sparse: n < CANDLES.minForStructure, note: null, lastCandleAgeMin: null, lastClose: null, rangeHigh: null, rangeLow: null,
+    fromHighPct: null, fromLowPct: null, rangePosPct: null, mom3Pct: null, mom6Pct: null, greenOf6: null, direction: null,
+    upperWickPct: null, lastUpperWickPct: null, volTrendRatio: null, volTrend: null,
+  };
+  if (n === 0) {
+    out.note = 'no candles returned (brand-new or inactive pool): no price structure to check';
+    return out;
+  }
+  const last = candles[n - 1]!;
+  const hi = Math.max(...candles.map((k) => k.h));
+  const lo = Math.min(...candles.map((k) => k.l));
+  out.lastCandleAgeMin = round(Math.max(0, now - last.t) / 60_000, 1);
+  out.lastClose = last.c;
+  out.rangeHigh = hi;
+  out.rangeLow = lo;
+  out.fromHighPct = round(((last.c - hi) / hi) * 100);
+  out.fromLowPct = round(((last.c - lo) / lo) * 100);
+  out.rangePosPct = hi > lo ? round(((last.c - lo) / (hi - lo)) * 100, 1) : 50;
+  const wick = (k: Candle) => (k.h > k.l ? ((k.h - Math.max(k.o, k.c)) / (k.h - k.l)) * 100 : 0);
+  const tail3 = candles.slice(-3);
+  out.upperWickPct = round(tail3.reduce((s, k) => s + wick(k), 0) / tail3.length, 1);
+  out.lastUpperWickPct = round(wick(last), 1);
+  if (n >= 3) out.mom3Pct = round(((last.c - candles[n - 3]!.o) / candles[n - 3]!.o) * 100);
+  if (n >= 6) {
+    out.mom6Pct = round(((last.c - candles[n - 6]!.o) / candles[n - 6]!.o) * 100);
+    out.greenOf6 = candles.slice(-6).filter((k) => k.c > k.o).length;
+    const before = candles.slice(Math.max(0, n - 12), n - 3);
+    const avg = (ks: Candle[]) => ks.reduce((s, k) => s + k.v, 0) / ks.length;
+    const prior = avg(before);
+    if (prior > 0) {
+      out.volTrendRatio = round(avg(tail3) / prior);
+      out.volTrend = out.volTrendRatio >= 1.25 ? 'expanding' : out.volTrendRatio <= 0.8 ? 'fading' : 'steady';
+    }
+  }
+  if (out.mom3Pct !== null) out.direction = out.mom3Pct > 1 ? 'up' : out.mom3Pct < -1 ? 'down' : 'flat';
+  const notes: string[] = [];
+  if (out.sparse) notes.push(`only ${n} of ${CANDLES.limit} candles (new pool): structure is thin`);
+  if (out.lastCandleAgeMin > 3 * CANDLES.aggregate) notes.push(`last candle ${out.lastCandleAgeMin} min old: little recent trading`);
+  out.note = notes.length ? notes.join('; ') : null;
+  return out;
+}
+
+const FIELD: Record<Exclude<keyof CandleSummary, 'note'>, string> = {
+  count: 'count', sparse: 'sparse', lastCandleAgeMin: 'last_candle_age_min', lastClose: 'last_close', rangeHigh: 'range_high',
+  rangeLow: 'range_low', fromHighPct: 'from_high_pct', fromLowPct: 'from_low_pct', rangePosPct: 'range_pos_pct', mom3Pct: 'mom3_pct',
+  mom6Pct: 'mom6_pct', greenOf6: 'green_of_6', direction: 'direction', upperWickPct: 'upper_wick_pct', lastUpperWickPct: 'last_upper_wick_pct',
+  volTrendRatio: 'vol_trend_ratio', volTrend: 'vol_trend',
+};
+/** Evidence field names the entry snapshot reads (one reader: learning/features.ts entryMetrics). */
+export const OHLCV_FIELDS = Object.fromEntries(Object.entries(FIELD).map(([k, f]) => [k, OHLCV_PREFIX + f])) as Record<keyof typeof FIELD, string>;
+
+export function ohlcvPath(pool: string): string {
+  return `${NET}/pools/${pool}/ohlcv/${CANDLES.timeframe}`;
+}
+
+export function candleEvidence(endpoint: string, s: CandleSummary, fetchedAt: number): Evidence[] {
+  const ev: Evidence[] = [
+    { endpoint, field: `${OHLCV_PREFIX}timeframe`, value: CANDLE_LABEL },
+    { endpoint, field: `${OHLCV_PREFIX}fetched_at`, value: fetchedAt },
+  ];
+  for (const [k, f] of Object.entries(FIELD) as [keyof typeof FIELD, string][]) ev.push({ endpoint, field: OHLCV_PREFIX + f, value: s[k] });
+  ev.push({ endpoint, field: `${OHLCV_PREFIX}note`, value: s.note });
+  return ev;
+}
+
+function fetchedAt(c: Candidate): number | null {
+  const row = c.evidence.find((e) => e.field === `${OHLCV_PREFIX}fetched_at`);
+  return typeof row?.value === 'number' ? row.value : null;
+}
+
+/** Replace a candidate's candle rows, re-reading it first so a scout write in between is not undone. updatedAt is kept. */
+function writeCandles(ctx: Ctx, id: string, ev: Evidence[]): void {
+  const cur = ctx.store.getCandidate(id);
+  if (!cur || cur.status !== 'verified') return;
+  ctx.store.upsertCandidate({ ...cur, evidence: [...cur.evidence.filter((e) => !e.field.startsWith(OHLCV_PREFIX)), ...ev] });
+}
+
+/**
+ * Fetch and summarize candles for the spot and stock candidates in `candidates` whose candle rows are missing or older
+ * than one candle. Never throws: a failed read is written as an explicit "unavailable" note, and a 429 stops the rest
+ * of this round (the next trader tick retries). Returns the number of OHLCV calls made.
+ */
+export async function refreshCandles(ctx: Ctx, candidates: Candidate[], now = Date.now()): Promise<number> {
+  let calls = 0;
+  for (const c of candidates) {
+    if ((c.kind !== 'spot' && c.kind !== 'stock') || c.status !== 'verified') continue;
+    const at = fetchedAt(c);
+    if (at !== null && now - at < TTL_MS) continue;
+    if (!c.pool) {
+      const s = summarize([], now);
+      s.note = 'no pool address known: candles unavailable';
+      writeCandles(ctx, c.id, candleEvidence(`${NET}/pools/{none}/ohlcv/${CANDLES.timeframe}`, s, now));
+      continue;
+    }
+    const path = ohlcvPath(c.pool);
+    try {
+      calls++;
+      const doc = await ctx.cg.get(
+        path,
+        // `token` = the candidate's mint, so an inverted pool (SOL/TOKEN) is still priced in the candidate.
+        { aggregate: CANDLES.aggregate, limit: CANDLES.limit, currency: 'usd', token: c.mint ?? undefined },
+        'candles',
+      );
+      writeCandles(ctx, c.id, candleEvidence(path, summarize(parseOhlcv(doc), Date.now()), Date.now()));
+    } catch (err) {
+      if (isRateLimit(err)) {
+        ctx.log('candles', 'rate limited (429), skipping the rest of this round');
+        break;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      ctx.log('candles', `${c.symbol} ${c.pool}: ${message}`);
+      const s = summarize([], now);
+      s.note = `candles unavailable: ${message.slice(0, 120)}`;
+      writeCandles(ctx, c.id, candleEvidence(path, s, Date.now()));
+    }
+  }
+  return calls;
+}

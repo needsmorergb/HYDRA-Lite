@@ -7,6 +7,7 @@ import { closePosition } from '../exits/close.js';
 import { markPositions, pnlPct } from '../exits/marks.js';
 import { entryMetrics } from '../learning/features.js';
 import { traderMemory } from '../learning/memory.js';
+import { refreshCandles } from '../scouts/candles.js';
 import type { AssetKind, Candidate, Position, Proposal } from '../types.js';
 import { askLlm, type Decision } from './llm.js';
 
@@ -26,9 +27,13 @@ export const TRADER_LIMITS = {
 export async function traderTick(ctx: Ctx, deps: ExecDeps = {}): Promise<void> {
   const { store, cfg } = ctx;
   const now = Date.now();
-  const fresh: Candidate[] = KINDS.flatMap((kind) =>
+  const listed: Candidate[] = KINDS.flatMap((kind) =>
     store.listCandidates({ status: 'verified', kind, sinceMs: now - STALE_MS, limit: TRADER_LIMITS.topNPerKind }),
   );
+  // Pre-entry candle check: fresh 5m pool OHLCV on every spot/stock candidate, written as ohlcv.* evidence, then re-read
+  // so the trader, the learning gate and the entry snapshot all see the same rows.
+  await refreshCandles(ctx, listed, now);
+  const fresh = listed.map((c) => store.getCandidate(c.id)).filter((c): c is Candidate => c?.status === 'verified');
   // Closed-loop memory: coins the cage would refuse (cooling down after an exit, or matching a block lesson) are not
   // shown at all; the rest carry the lessons they match.
   const memory = traderMemory(store, cfg, fresh, now);

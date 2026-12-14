@@ -144,7 +144,7 @@ footer p{margin:6px 0}
     <h2 id="h-how">How it works</h2>
     <div class="steps">
       <div class="step"><b>1 · Scout</b><p>Three scouts read CoinGecko API data: new and trending Solana pools (GeckoTerminal onchain), tokenized stocks on Solana, and /derivatives. Every number keeps its source endpoint.</p></div>
-      <div class="step"><b>2 · Trader</b><p>An LLM (<span id="model">—</span>) reads the evidence and proposes enter or exit, in writing, with reasons. It proposes; it does not decide.</p></div>
+      <div class="step"><b>2 · Trader</b><p>An LLM (<span id="model">—</span>) reads the evidence, checks each coin's 5-minute pool candles (CoinGecko OHLCV) for chased tops, wick rejection and falling knives, and proposes enter or exit, in writing, with reasons. It proposes; it does not decide.</p></div>
       <div class="step"><b>3 · Cage</b><p>Deterministic risk rails approve or refuse every proposal with a code: <span id="railsline">—</span>.</p></div>
     </div>
     <p class="mute" style="font-size:13px;margin:12px 0 0" id="funnelline"></p>

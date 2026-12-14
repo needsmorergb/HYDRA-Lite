@@ -5,12 +5,13 @@ import type { Store } from '../db.js';
  * The one CoinGecko client. Every scout, the cage and the exit watcher go through it, so one rate budget
  * covers the whole swarm. Lanes share the budget by weight: when the bucket is short, higher-weight lanes go first.
  */
-export type Lane = 'exits' | 'cage' | 'discovery' | 'verify' | 'stocks' | 'perps';
+export type Lane = 'exits' | 'cage' | 'candles' | 'discovery' | 'verify' | 'stocks' | 'perps';
 
 const LANE_PRIORITY: Record<Lane, number> = {
   exits: 0, // open positions are never starved
   cage: 1,
   verify: 2,
+  candles: 2, // pre-entry OHLCV for the trader's candidates
   discovery: 3,
   stocks: 4,
   perps: 4,
