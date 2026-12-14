@@ -18,6 +18,7 @@ const NOW = Date.parse('2026-12-14T18:00:00Z');
 const MIN = 60_000;
 const AS_OF = NOW - 60 * MIN;
 const OTHER = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
+const POOL = '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2';
 
 /** Run `fn` with Date.now() pinned to `t` (verdicts and events are stamped by the store with Date.now()). */
 function at<T>(t: number, fn: () => T): T {
@@ -40,7 +41,7 @@ function seeded() {
   const book = new MarkBook(':memory:');
 
   // Candidates: one found before the watermark (its row last updated after it), one found after.
-  store.upsertCandidate(cand({ firstSeenAt: AS_OF - 30 * MIN, updatedAt: AS_OF + 5 * MIN }));
+  store.upsertCandidate(cand({ pool: POOL, firstSeenAt: AS_OF - 30 * MIN, updatedAt: AS_OF + 5 * MIN }));
   store.upsertCandidate(cand({ id: `spot:${OTHER}`, mint: OTHER, symbol: 'LATE', firstSeenAt: AS_OF + MIN, updatedAt: AS_OF + MIN }));
 
   // Positions.
@@ -138,6 +139,16 @@ describe('dashboard 1h delay filter', () => {
     expect(v.calls?.at).toBe(AS_OF - MIN);
   });
 
+  it('every open, closed and decision row carries the full mint and pool, for copy and DexScreener links', () => {
+    const v = dashboardView(seeded(), NOW);
+    const rows = [...v.open, ...v.closed, ...v.decisions];
+    expect(rows.length).toBe(5);
+    for (const r of rows) expect(r).toMatchObject({ mint: MINT, pool: POOL });
+    expect(MINT.length).toBeGreaterThan(40); // the full address, never shortened
+    // The token found after the watermark never leaks through its identity.
+    expect(JSON.stringify(v)).not.toContain(OTHER);
+  });
+
   it('carries no timestamp later than the watermark anywhere in the payload', () => {
     const v = dashboardView(seeded(), NOW);
     const late = timestamps(v).filter(([, t]) => t > AS_OF);
@@ -224,7 +235,18 @@ describe('dashboard access gate', () => {
     expect(body).toMatchObject({ asOf: AS_OF, delayMin: 60 });
     const page = await fetch(`${base}/`, { headers: basic('founder', 'right-horse-battery') });
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain('Data by CoinGecko API');
+    const html = await page.text();
+    expect(html).toContain('Data by CoinGecko API');
+    expect(html).toContain('https://dexscreener.com/solana/');
+    expect(html).toContain('Copy CA');
+    expect(html).toContain('data-copy=');
+    // Every link that opens a new tab drops the opener and the referrer.
+    const blank = html.match(/<a [^>]*target="_blank"[^>]*>/g) ?? [];
+    expect(blank.length).toBeGreaterThanOrEqual(3);
+    for (const a of blank) expect(a).toContain('rel="noopener noreferrer"');
+    const open = (body as unknown as { open: { mint: string; pool: string | null }[] }).open;
+    expect(open.length).toBeGreaterThan(0);
+    for (const p of open) expect(p).toMatchObject({ mint: MINT, pool: POOL });
   });
 
   it('fails closed when no password is set and the dashboard is not public', async () => {

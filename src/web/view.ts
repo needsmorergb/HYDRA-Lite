@@ -50,7 +50,9 @@ export function dashboardView(deps: ViewDeps, now = Date.now()) {
   // Marks: the newest snapshot at or before the watermark.
   const snaps = book.snapshotsUpTo(asOf);
   const last = snaps.at(-1);
-  const openRows = open.map((p) => ({ ...p, mark: markOf(p, last?.prices) }));
+  // Token identity (pool address) never carries a time; the mint is already on the position.
+  const poolOf = (candidateId: string) => store.getCandidate(candidateId)?.pool ?? null;
+  const openRows = open.map((p) => ({ ...p, pool: poolOf(p.candidateId), mark: markOf(p, last?.prices) }));
   const marked = openRows.filter((p) => p.mark);
   const unrealizedUsd = last ? marked.reduce((s, p) => s + p.mark!.pnlUsd, 0) : null;
 
@@ -83,6 +85,7 @@ export function dashboardView(deps: ViewDeps, now = Date.now()) {
       kind: kindOf(proposal.candidateId),
       symbol: c?.symbol ?? null,
       mint: c?.mint ?? null,
+      pool: c?.pool ?? null,
       evidence: c && c.updatedAt <= asOf ? c.evidence.slice(0, 6) : [],
     };
   });
@@ -132,7 +135,7 @@ export function dashboardView(deps: ViewDeps, now = Date.now()) {
     },
     trader: { skips: count('trader', 'skip'), invalidOutputs: count('trader', 'invalid_output'), refused: count('trader', 'refused') },
     open: openRows,
-    closed: closed.slice(0, 100),
+    closed: closed.slice(0, 100).map((p) => ({ ...p, pool: poolOf(p.candidateId) })),
     decisions,
     calls: callsView(book, asOf),
     learning: learningView(store, closed, asOf),
