@@ -2,6 +2,7 @@ import { loadConfig } from './config.js';
 import { CoinGecko } from './coingecko/client.js';
 import { makeLog, type Ctx } from './context.js';
 import { Store } from './db.js';
+import { counterfactualTick, COUNTERFACTUAL_INTERVAL_SEC } from './learning/counterfactual.js';
 import { learningTick } from './learning/reflect.js';
 import { every } from './loop.js';
 import { exitTick } from './exits/index.js';
@@ -26,6 +27,8 @@ const stops = [
   // Before the trader, so the first tick after a (re)start already has the backfilled lessons.
   every(ctx, 'learning', cfg.LEARNING_INTERVAL_SEC, () => learningTick(ctx)),
   every(ctx, 'trader', cfg.TRADER_INTERVAL_SEC, () => traderTick(ctx)),
+  // Missed-runner re-checks: read-only for trading (never feeds the cage), lowest CoinGecko lane.
+  every(ctx, 'counterfactual', COUNTERFACTUAL_INTERVAL_SEC, () => counterfactualTick(ctx)),
   every(ctx, 'dashboard-marks', cfg.DASHBOARD_MARK_SEC, () => recordSnapshot(ctx, book)),
   startWeb({ cfg, store, book, log: ctx.log }, cfg.DASHBOARD_HOST, cfg.PORT),
 ];

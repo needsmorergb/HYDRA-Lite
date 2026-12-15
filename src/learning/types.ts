@@ -1,4 +1,5 @@
 import type { Config } from '../config.js';
+import type { MissedRunnerSummary } from './counterfactual.js';
 import type { AssetKind } from '../types.js';
 
 /**
@@ -158,4 +159,10 @@ export interface LearningRun {
   added: string[];
   retired: string[];
   cooldownReplay: CooldownReplay;
+  /**
+   * Hindsight on the spot coins the swarm passed on in the 24 h before this run (`missedRunnerSummary`). For the record
+   * and the trader's calibration only: mining, the gate, cooldowns and the cage never read it. Absent on runs from before
+   * the tracker.
+   */
+  missedRunners?: MissedRunnerSummary;
 }

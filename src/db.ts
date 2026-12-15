@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { MissedRunner } from './learning/counterfactual.js';
 import type { LearningRun, Lesson } from './learning/types.js';
 import { OHLCV_PREFIX } from './scouts/candles.js';
 import type { Candidate, CageVerdict, Position, Proposal } from './types.js';
@@ -37,6 +38,11 @@ CREATE TABLE IF NOT EXISTS learning_runs (
 );
 CREATE INDEX IF NOT EXISTS learning_runs_at ON learning_runs(at);
 CREATE INDEX IF NOT EXISTS events_kind ON events(unit, kind, at);
+CREATE TABLE IF NOT EXISTS missed_runners (
+  id TEXT PRIMARY KEY, mint TEXT NOT NULL, skip_at INTEGER NOT NULL, checked_at INTEGER, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS missed_runners_mint ON missed_runners(mint, skip_at);
+CREATE INDEX IF NOT EXISTS missed_runners_skip ON missed_runners(skip_at);
 `;
 
 export class Store {
@@ -182,9 +188,11 @@ export class Store {
     return Object.fromEntries(rows.map((r) => [r.kind, r.n]));
   }
 
-  /** Events of one unit/kind written at or before `asOf`, oldest first. */
-  eventsOf(unit: string, kind: string, asOf = Number.MAX_SAFE_INTEGER): { at: number; body: unknown }[] {
-    const rows = this.db.prepare('SELECT at, body FROM events WHERE unit = ? AND kind = ? AND at <= ? ORDER BY id').all(unit, kind, asOf) as {
+  /** Events of one unit/kind written in [`sinceMs`, `asOf`], oldest first. */
+  eventsOf(unit: string, kind: string, asOf = Number.MAX_SAFE_INTEGER, sinceMs = 0): { at: number; body: unknown }[] {
+    const rows = this.db
+      .prepare('SELECT at, body FROM events WHERE unit = ? AND kind = ? AND at <= ? AND at >= ? ORDER BY id')
+      .all(unit, kind, asOf, sinceMs) as {
       at: number;
       body: string;
     }[];
@@ -240,6 +248,31 @@ export class Store {
       body: string;
     }[];
     return rows.map((r) => ({ ...(JSON.parse(r.body) as LearningRun), id: r.id })).reverse();
+  }
+
+  // --- missed runners (counterfactual re-checks of skipped spot coins) ---
+  /** False only for a read-only viewer on a DB written by a build from before the tracker: its reads return empty. */
+  private hasMissedRunners(): boolean {
+    return this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'missed_runners'").get() !== undefined;
+  }
+
+  saveMissedRunner(r: MissedRunner): void {
+    const checkedAt = r.checks.reduce<number | null>((m, c) => (c.at != null && (m == null || c.at > m) ? c.at : m), null);
+    this.db
+      .prepare(
+        `INSERT INTO missed_runners (id, mint, skip_at, checked_at, body) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET checked_at=excluded.checked_at, body=excluded.body`,
+      )
+      .run(r.id, r.mint, r.skipAt, checkedAt, JSON.stringify(r));
+  }
+
+  /** Tracked skips with `skipAt` in [`sinceMs`, `untilMs`], newest first. */
+  listMissedRunners(sinceMs = 0, untilMs = Number.MAX_SAFE_INTEGER, limit = 10_000): MissedRunner[] {
+    if (!this.hasMissedRunners()) return [];
+    const rows = this.db
+      .prepare('SELECT body FROM missed_runners WHERE skip_at >= ? AND skip_at <= ? ORDER BY skip_at DESC LIMIT ?')
+      .all(sinceMs, untilMs, limit) as { body: string }[];
+    return rows.map((r) => JSON.parse(r.body) as MissedRunner);
   }
 
   // --- CoinGecko call accounting ---------------------------------------

@@ -4,6 +4,7 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import { paperCash, positionsAt } from './account.js';
 import type { Store } from './db.js';
 import { pnlUsd } from './exits/marks.js';
+import { missedRunnerSummary, RUNNER_PCT, type MissedRunnerSummary } from './learning/counterfactual.js';
 import { round } from './learning/features.js';
 import { scorecard, tradeRecords } from './learning/reflect.js';
 import type { Lesson, Scorecard, TradeRecord } from './learning/types.js';
@@ -13,7 +14,8 @@ import { MarkBook, mergeCalls } from './web/markbook.js';
 /**
  * The capped run report: the paper account, trade record, cage verdicts, lessons, CoinGecko usage and restarts over
  * [RUN_STARTED_AT, RUN_STARTED_AT + RUN_HOURS h], cut at now while the run is still going. It only reads: account math
- * comes from account.ts, trade stats from the learner's scorecard, marks and call snapshots from the dashboard's markbook.
+ * comes from account.ts, trade stats from the learner's scorecard, marks and call snapshots from the dashboard's markbook,
+ * missed runners from the tracker's `missedRunnerSummary` (as of the cutoff).
  * New code here is only what nothing else computes: max drawdown, the window split of the per-day call buckets, run.log
  * restarts, and the online backup.
  */
@@ -276,6 +278,10 @@ export interface ReportInput {
   lessons: Lesson[];
   calls: CallsWindow;
   runLog: RunLogStats | null;
+  /** `missedRunnerSummary` over skips in [start, cutoff], as of the cutoff (checks after it are blanked). */
+  missedRunners: MissedRunnerSummary;
+  /** The tracker's oldest row (any time), or null when it has none or no table yet. */
+  missedTrackerFirstAt: number | null;
   sources: { db: string; dashboardDb: string | null; runLog: string | null };
 }
 
@@ -339,6 +345,8 @@ export function gatherReport(
     lessons: store.listLessons(),
     calls,
     runLog: o.runLogText == null ? null : runLogStats(o.runLogText, w.startMs, w.cutoffMs),
+    missedRunners: missedRunnerSummary(store, w.startMs, w.cutoffMs, 10),
+    missedTrackerFirstAt: store.listMissedRunners(0, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER).at(-1)?.skipAt ?? null,
     sources: o.sources,
   };
 }
@@ -471,6 +479,7 @@ export function buildReport(i: ReportInput, generatedAt = i.window.nowMs) {
       createdAt,
     })),
     calls: i.calls,
+    missedRunners: { runnerPct: RUNNER_PCT, trackerFirstAt: i.missedTrackerFirstAt, ...i.missedRunners },
     runLog: i.runLog,
     warnings,
   };
@@ -613,6 +622,30 @@ export function renderMarkdown(r: Report): string {
         )
       : 'None.',
   );
+
+  out.push('\n## Missed runners\n');
+  const mr = r.missedRunners;
+  if (!mr.tracked) {
+    out.push(`No missed-runner data in this window (${mr.trackerFirstAt == null ? 'not yet running' : `tracker started ${t(mr.trackerFirstAt)}`}).`);
+  } else {
+    out.push(
+      `${mr.tracked} skipped spot coin(s) tracked from a base price, ${mr.checked} re-priced at 1 h / 2 h by the cutoff: ` +
+        `${mr.runners} runner(s) (up ${mr.runnerPct}%+ at a check), ${mr.dodged} dodged (down ${mr.runnerPct}%+).` +
+        (mr.trackerFirstAt != null && mr.trackerFirstAt > r.window.start ? ` The tracker started ${t(mr.trackerFirstAt)}; skips before it are not counted.` : '') +
+        ' Hindsight only: the cage, lessons and cooldowns never read it.\n',
+    );
+    out.push(table(['Stage', 'Code', 'Checked', 'Runners', 'Dodged'], mr.byReason.map((g) => [g.stage, `\`${g.code}\``, g.checked, g.runners, g.dodged]), 'llrrr'));
+    out.push('');
+    out.push(
+      mr.top.length
+        ? table(
+            ['Symbol', 'Mint', 'Stage / code', 'Skipped (UTC)', 'Max move'],
+            mr.top.map((x) => [x.symbol, `\`${x.mint}\``, `${x.stage} / \`${x.code}\``, t(x.skipAt), `+${(x.maxMovePct ?? 0).toFixed(1)}%`]),
+            'llllr',
+          )
+        : 'No runner among them.',
+    );
+  }
 
   out.push('\n## CoinGecko calls\n');
   const c = r.calls;

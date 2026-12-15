@@ -1,6 +1,7 @@
 import { positionsAt } from '../account.js';
 import type { Ctx } from '../context.js';
 import type { Store } from '../db.js';
+import { missedRunnerSummary } from './counterfactual.js';
 import { cooldownFor, describePredicate, EMPTY_METRICS, exitType, featuresFor, historyFeatures, lessonMatches, matches, round } from './features.js';
 import type { AssetKind } from '../types.js';
 import type {
@@ -40,6 +41,8 @@ export const MIN_UNIVERSE = 10;
 export const UNIVERSE_WINDOW_MS = 24 * 60 * 60_000;
 /** With no new close, reflect again after this long anyway (keeps the progression series moving). */
 export const PERIODIC_MS = 30 * 60_000;
+/** Each run records the missed-runner summary over skips in this window before it (hindsight, never mined). */
+export const MISSED_RUNNER_WINDOW_MS = 24 * 60 * 60_000;
 
 const METRIC_FEATURES: (keyof EntryMetrics)[] = [
   'h1BuySellRatio', 'h1ChangePct', 'gtScore', 'top10Pct', 'profitableTraders', 'recentBuySellUsdRatio', 'recentAvgTradeUsd', 'liquidityUsd', 'volume24hUsd', 'scoutScore',
@@ -397,6 +400,8 @@ export function reflect(store: Store, cfg: LearningCfg, now: number, trigger: Le
     added,
     retired,
     cooldownReplay: cooldownReplay(trades, cfg),
+    // Read after mining and never passed to it: lessons are the same with or without missed-runner rows.
+    missedRunners: missedRunnerSummary(store, now - MISSED_RUNNER_WINDOW_MS, now, 5),
   };
   store.addLearningRun(run);
   store.event('learning', 'reflected', { trigger, closedSeen: trades.length, active: active.length, added, retired });

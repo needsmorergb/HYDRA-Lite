@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkProposal } from '../../src/cage/index.js';
 import type { Config } from '../../src/config.js';
 import { Store } from '../../src/db.js';
+import type { MissedRunner } from '../../src/learning/counterfactual.js';
 import { cooldownFor, entryMetrics, lessonMatches } from '../../src/learning/features.js';
 import { selectivityCheck } from '../../src/learning/gate.js';
 import { traderMemory } from '../../src/learning/memory.js';
@@ -66,6 +67,17 @@ function history(store: Store, base = Date.now() - 48 * H) {
     closedTrade(store, { id: `heavy-${i}`, coin: `HEAVY${i}`, symbol: `HV${i}`, pnlUsd, closedAt: base + i * 8 * H + 3 * H, top10: 45 }),
   );
   return { bad, good, meh, heavy };
+}
+
+/** A tracked skip priced at 1, re-checked at +1 h and +2 h with these moves (plain object, as the tracker stores it). */
+function missedRow(o: { mint: string; symbol: string; skipAt: number; moves: [number, number]; stage?: MissedRunner['stage']; code?: string }): MissedRunner {
+  const checks = [60, 120].map((offsetMin, k) => ({ offsetMin, dueAt: o.skipAt + offsetMin * MIN, at: o.skipAt + offsetMin * MIN, price: 1 + o.moves[k]! / 100, movePct: o.moves[k]! }));
+  const maxMovePct = Math.max(...o.moves);
+  return {
+    id: `${o.mint}:${o.skipAt}`, candidateId: `spot:${o.mint}`, mint: o.mint, symbol: o.symbol, pool: null, stage: o.stage ?? 'trader', code: o.code ?? 'skip',
+    detail: 'd', skipAt: o.skipAt, lastMissAt: o.skipAt, misses: 1, basePrice: 1, basePriceAt: o.skipAt + MIN, checks,
+    maxMovePct, minMovePct: Math.min(...o.moves), isRunner: maxMovePct >= 25, enteredAt: null,
+  };
 }
 
 const prop = (c: Candidate, over: Partial<Proposal> = {}): Proposal => ({
@@ -558,12 +570,83 @@ describe('cage invariant: learning only ever adds refusals', () => {
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
       const src = readFileSync(join(dir, f), 'utf8');
       for (const k of RAILS) expect(src, `${f} names ${k}`).not.toMatch(new RegExp(`\\b${k}\\b`));
-      expect(src, `${f} imports the executor or cage`).not.toMatch(/from '\.\.\/(exec|cage)\//);
+      // exec/prices.ts is the read-only CoinGecko price fetch (the missed-runner tracker re-prices skips with it); the
+      // executor (exec/index, exec/jupiter) and the cage stay off limits.
+      expect(src.replace(/from '\.\.\/exec\/prices\.js'/g, ''), `${f} imports the executor or cage`).not.toMatch(/from '\.\.\/(exec|cage)\//);
       expect(src, `${f} touches the allowlist`).not.toMatch(/ALLOWED_PROGRAMS|assertAllowedPrograms/);
     }
     for (const f of readdirSync(join(dir, '../exec'))) {
       expect(readFileSync(join(dir, '../exec', f), 'utf8'), `exec/${f} imports learning`).not.toMatch(/learning/);
     }
+  });
+});
+
+describe('missed runners: hindsight only', () => {
+  const NOW = Date.parse('2026-12-14T12:00:00Z');
+  const rows = () => [
+    // A runner on the coin the lessons block (WSOL), a runner the cage refused, a dodged dump, and one older than 24 h.
+    missedRow({ mint: MINT, symbol: 'WSOL', skipAt: NOW - 5 * H, moves: [40, 90], stage: 'trader', code: 'skip' }),
+    missedRow({ mint: OTHER, symbol: 'HOT', skipAt: NOW - 4 * H, moves: [30, 20], stage: 'cage', code: 'learned_block' }),
+    missedRow({ mint: 'DUMP1', symbol: 'DUMP', skipAt: NOW - 3 * H, moves: [-30, -50], stage: 'verify', code: 'low_liquidity' }),
+    missedRow({ mint: 'OLD1', symbol: 'OLD', skipAt: NOW - 30 * H, moves: [200, 200] }),
+  ];
+
+  it('reflect() records the 24 h summary on the run, and the trader memory carries a compact copy', () => {
+    const store = new Store(':memory:');
+    const cfg = makeCfg();
+    history(store, NOW - 48 * H);
+    for (const r of rows()) store.saveMissedRunner(r);
+    const run = reflect(store, cfg, NOW, 'backfill');
+    expect(run.missedRunners).toMatchObject({ tracked: 3, checked: 3, runners: 2, dodged: 1 });
+    expect(run.missedRunners!.top.map((x) => x.symbol)).toEqual(['WSOL', 'HOT']); // OLD is outside the 24 h window
+    expect(store.lastLearningRun()!.missedRunners).toEqual(run.missedRunners);
+
+    const mem = traderMemory(store, cfg, [], NOW);
+    expect(mem.learning.missedRunners).toEqual({
+      checked: 3, runners: 2, dodged: 1,
+      byReason: run.missedRunners!.byReason.slice(0, 3),
+      top: [
+        { symbol: 'WSOL', stage: 'trader', code: 'skip', maxMovePct: 90 },
+        { symbol: 'HOT', stage: 'cage', code: 'learned_block', maxMovePct: 30 },
+      ],
+    });
+  });
+
+  it('a run from before the tracker (no field) gives null in memory', () => {
+    const store = new Store(':memory:');
+    history(store, NOW - 48 * H);
+    const { missedRunners: _, ...old } = reflect(store, makeCfg(), NOW, 'backfill');
+    store.addLearningRun({ ...old, at: NOW + 1 });
+    expect(store.lastLearningRun()!.missedRunners).toBeUndefined();
+    expect(traderMemory(store, makeCfg(), [], NOW).learning.missedRunners).toBeNull();
+  });
+
+  it('lessons, hiding, tags and the gate are byte-identical with and without missed_runners rows', () => {
+    const cfg = makeCfg();
+    const build = (withRows: boolean) => {
+      const store = new Store(':memory:');
+      history(store, NOW - 48 * H);
+      if (withRows) for (const r of rows()) store.saveMissedRunner(r);
+      const run = reflect(store, cfg, NOW, 'backfill');
+      const cands = [cand(), cand({ id: `spot:${OTHER}`, mint: OTHER, symbol: 'HOT' })];
+      const mem = traderMemory(store, cfg, cands, NOW);
+      return {
+        store,
+        lessons: JSON.stringify(run.lessons),
+        stored: JSON.stringify(store.listLessons()),
+        added: JSON.stringify([run.added, run.retired, run.scorecard, run.cooldownReplay]),
+        hidden: JSON.stringify([...mem.hidden].sort()),
+        tags: JSON.stringify([...mem.tags].sort()),
+        rest: JSON.stringify({ ...mem.learning, reflectedAt: null, missedRunners: null }),
+        gate: JSON.stringify(cands.map((c) => selectivityCheck(store, cfg, c))),
+      };
+    };
+    const without = build(false);
+    const withRows = build(true);
+    expect(withRows.store.listMissedRunners()).toHaveLength(4);
+    expect(JSON.parse(withRows.lessons).length).toBeGreaterThan(0);
+    for (const k of ['lessons', 'stored', 'added', 'hidden', 'tags', 'rest', 'gate'] as const) expect(withRows[k], k).toBe(without[k]);
+    expect(mine(tradeRecords(withRows.store, NOW), cfg, NOW)).toEqual(mine(tradeRecords(without.store, NOW), cfg, NOW));
   });
 });
 
@@ -596,6 +679,9 @@ describe('trader memory in the prompt', () => {
   it('the system prompt makes the trader check anti-patterns and keeps learning inside the rails', () => {
     expect(SYSTEM_PROMPT).toMatch(/check the candidate against every antiPattern/);
     expect(SYSTEM_PROMPT).toMatch(/never allows a larger size, more positions, or any change to the rails/);
+    expect(SYSTEM_PROMPT).toContain(
+      "missedRunners is hindsight on coins you or the cage passed on; use it to calibrate, never to chase: the cage's rails and blocks do not change because of it.",
+    );
   });
 
   it('LEARNING_GATE=false shows memory but hides nothing and refuses nothing', () => {

@@ -5,8 +5,8 @@ import { blockingLesson, farmFlag } from './gate.js';
 import type { LearningCfg } from './types.js';
 
 /**
- * The trader's memory for one tick: its scorecard, active lessons, coins cooling down, and for each candidate the
- * lesson ids it matches. Small on purpose (lessons are capped), so the prompt never bloats. `hidden` holds the
+ * The trader's memory for one tick: its scorecard, active lessons, coins cooling down, the last run's missed-runner
+ * hindsight, and for each candidate the lesson ids it matches. Small on purpose (lessons are capped), so the prompt never bloats. `hidden` holds the
  * candidates the cage would refuse anyway (cooling down, flagged as a farm, or matching a block lesson): the trader never sees them.
  */
 export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candidate[], now = Date.now()) {
@@ -25,6 +25,7 @@ export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candida
     if (cd || (cfg.LEARNING_GATE && (farmFlag(store, c) || blockingLesson(hit, c, closed, now)))) hidden.add(c.id);
   }
   const sc = run?.scorecard;
+  const mr = run?.missedRunners;
   const learning = {
     reflectedAt: run ? new Date(run.at).toISOString() : null,
     scorecard: sc
@@ -39,6 +40,13 @@ export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candida
     cooldowns: candidates
       .filter((c) => cooling.has(c.id))
       .map((c) => ({ candidateId: c.id, symbol: c.symbol, minutesLeft: cooling.get(c.id)!.minutesLeft, rule: cooling.get(c.id)!.rule })),
+    // Hindsight from the last run, for calibration only: nothing above (hidden, tags, cooldowns) reads it.
+    missedRunners: mr
+      ? {
+          checked: mr.checked, runners: mr.runners, dodged: mr.dodged, byReason: mr.byReason.slice(0, 3),
+          top: mr.top.slice(0, 3).map(({ symbol, stage, code, maxMovePct }) => ({ symbol, stage, code, maxMovePct })),
+        }
+      : null,
   };
   return { learning, hidden, tags };
 }

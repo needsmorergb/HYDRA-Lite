@@ -144,6 +144,9 @@ h2 b{color:var(--text);font-weight:600;letter-spacing:0;text-transform:none;font
 .step b{display:flex;align-items:center;gap:8px;margin-bottom:6px}.step b i{font-style:normal;display:grid;place-items:center;width:22px;height:22px;border-radius:7px;font:800 11px/1 var(--mono);color:#04060A;background:linear-gradient(135deg,var(--gain),var(--acc))}
 .step p{margin:0;font-size:14px;color:var(--mute)}
 table{width:100%;border-collapse:collapse;font-size:13px}td{padding:8px 0;border-top:1px solid var(--line)}td.n{text-align:right}
+/* missed runners: the shared table look, with headers and column gaps */
+.mrwrap{overflow-x:auto}.mr th{font:700 10px/14px var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);text-align:left;padding:0 14px 8px 0;white-space:nowrap}.mr th.n{text-align:right}
+.mr td{padding:8px 14px 8px 0;vertical-align:top}.mr td:last-child,.mr th:last-child{padding-right:0}.mr .tok{margin-top:0}.mr td.mrtok{min-width:300px}.mr .ev{max-width:300px}.mr .r1{flex-wrap:nowrap}
 details.sec>summary{cursor:pointer;list-style:none}details.sec>summary::-webkit-details-marker{display:none}details.sec>summary h2{margin:0}details.sec[open]>summary h2{margin-bottom:14px}
 footer{position:relative;z-index:1;max-width:1320px;margin:0 auto;padding:0 28px 44px;font-size:12px;color:var(--mute);line-height:18px}
 footer p{margin:6px 0}
@@ -197,6 +200,8 @@ footer p{margin:6px 0}
 
   <section class="card c7" aria-labelledby="h-closed"><h2 id="h-closed">Closed trades <b id="closedcount"></b></h2><div class="rows" id="closed"></div></section>
   <section class="card c5 api" aria-labelledby="h-api"><h2 id="h-api">CoinGecko API calls <b id="apitotal"></b></h2><div id="api"></div></section>
+
+  <section class="card c12" id="missedsec" aria-labelledby="h-missed"><h2 id="h-missed">Missed Runners &amp; Why Skipped <b id="missedline"></b></h2><div id="missed"></div></section>
 
   <section class="card c12" id="learn" aria-labelledby="h-learn"><h2 id="h-learn">Self-learning <b id="learnline"></b></h2>
     <div class="hero"><div><div class="kpis" id="learnkpis"></div><p class="mute" style="font-size:13px;margin:12px 0 0">After every closed trade the agent compares winners with losers and writes evidence-cited lessons. Lessons can only make it more selective: they hide or refuse entries, never raise size, positions or loss limits.</p></div>
@@ -407,6 +412,7 @@ function render(){const s=S,a=s.account;
     $('api').innerHTML='<div class="funnel">'+top.map(r=>'<div class="fr"><span class="lbl" title="'+esc(r.endpoint)+'">'+esc(r.endpoint.replace('/onchain/networks/solana','…/solana').replace('/onchain/simple/networks/solana','…/simple/solana'))+'</span><span class="n">'+int(r.calls)+'</span><span class="b"><i style="width:'+(100*r.calls/mx)+'%"></i></span></div>').join('')+'</div>'+
     '<div class="r2"><span>snapshot '+utc(c.at)+'</span><span>'+c.rows.length+' endpoints</span></div>'+(c.rows.length>6&&!showAll.api?'<div class="more"><button class="btn" data-more="api">All endpoints</button></div>':'')}
   learning(s.learning);
+  missed(s.missedRunners);
   // how it works + rails
   const R=s.rails;$('model').textContent=s.model;$('model2').textContent=s.model;$('tier').textContent=s.coingeckoTier==='pro'?'Pro API':'Demo API';
   $('railsline').textContent='max '+money(R.maxPositionUsd,0)+' per position, max '+R.maxOpenPositions+' open, daily loss limit '+money(R.dailyLossLimitUsd,0)+', stop-loss '+R.stopLossPct+'%, take-profit '+R.takeProfitPct+'%, max hold '+R.maxHoldMin+'m';
@@ -417,6 +423,25 @@ function render(){const s=S,a=s.account;
     ['Scout rejections (spot)',int(L.spot.rejected)],['Trader skips',int(s.trader.skips)],['Malformed LLM outputs blocked',int(s.trader.invalidOutputs)],['Cage refusals',int(tot('refused'))]]
     .map(([k,v])=>'<tr><td>'+k+'</td><td class="n num">'+v+'</td></tr>').join('')+'</table>';
   if(openKeys.has('rails'))$('railsec').open=true}
+
+// Missed runners: hindsight on the spot coins the swarm said no to. Every number comes from the payload (cut at the watermark).
+const offs=m=>m%60===0?'+'+m/60+'h':'+'+m+'m';
+const moveCell=c=>!c||c.at==null?'<span class="faint" title="not taken by the watermark">–</span>':c.price==null?'<span class="mute" title="check taken, CoinGecko had no price">missed</span>':'<span class="num '+cls(c.movePct)+'">'+pct(c.movePct)+'</span>';
+function missed(m){const o=m.offsetsMin,last=o[o.length-1],P=m.runnerPct;
+  $('missedline').textContent=m.checked?int(m.checked)+' checked skips · last '+m.windowHours+'h':'';
+  const note='<p class="faint" style="font-size:12px;margin:12px 0 0">Hindsight only: never loosens a cage rail. Moves are sampled at '+o.map(offs).join('/')+' from CoinGecko onchain prices.</p>';
+  if(!m.checked){$('missed').innerHTML='<div class="empty">'+(m.tracked?'Skips are being tracked; no '+offs(o[0])+' check before the watermark yet.':'Tracking starts after the next swarm restart; no checks yet.')+'</div>'+note;return}
+  const head='<p style="margin:0 0 12px;font-size:14px"><b class="num">'+int(m.runners)+'</b> of <b class="num">'+int(m.checked)+'</b> checked skips ran ≥ +'+P+'% within '+(last%60===0?last/60+' h':last+' min')+'; <b class="num">'+int(m.dodged)+'</b> dodged a ≥ '+P+'% drop</p>';
+  const reasons='<div class="mrwrap"><table class="mr"><thead><tr><th>Stage</th><th>Code</th><th class="n">Checked</th><th class="n">Runners</th><th class="n">Dodged</th></tr></thead><tbody>'+
+    m.byReason.map(g=>'<tr><td>'+esc(g.stage)+'</td><td><span class="mono">'+esc(g.code)+'</span>'+(codeLabel(g.code)?' <span class="mute">'+esc(codeLabel(g.code))+'</span>':'')+'</td><td class="n num">'+int(g.checked)+'</td><td class="n num">'+int(g.runners)+'</td><td class="n num">'+int(g.dodged)+'</td></tr>').join('')+'</tbody></table></div>';
+  const n=showAll.missed?m.rows.length:10;
+  const rows=m.rows.length?'<div class="mrwrap" style="margin-top:16px"><table class="mr"><thead><tr><th>Token</th><th>Contract</th><th>Why skipped</th><th>Skipped</th>'+o.map(x=>'<th class="n">'+offs(x)+'</th>').join('')+'<th></th></tr></thead><tbody>'+
+    m.rows.slice(0,n).map(r=>'<tr><td><div class="r1">'+av(r.symbol,r.mint)+'<span class="sym">'+esc(r.symbol)+'</span></div></td><td class="mrtok">'+tok(r.mint,r.symbol)+'</td>'+
+      '<td><span class="chip">'+esc(String(r.stage).toUpperCase())+'</span> <span class="chip k">'+esc(r.code)+'</span>'+(r.detail?'<div class="ev"><div title="'+esc(r.detail)+'">'+esc(r.detail)+'</div></div>':'')+'</td>'+
+      '<td class="mono" style="white-space:nowrap">'+time(r.skipAt,S.asOf)+'</td>'+o.map(x=>'<td class="n">'+moveCell(r.checks.find(c=>c.offsetMin===x))+'</td>').join('')+
+      '<td>'+(r.isRunner?'<span class="chip ok">Runner</span>':r.minMovePct!=null&&r.minMovePct<=-P?'<span class="chip no">Dodged</span>':'')+'</td></tr>').join('')+'</tbody></table></div>'+
+    (m.rows.length>n?'<div class="more"><button class="btn" data-more="missed">Show '+(m.rows.length-n)+' more</button></div>':''):'';
+  $('missed').innerHTML=head+reasons+rows+note}
 
 const SEV={block:['no','BLOCK'],avoid:['sl','AVOID'],prefer:['ok','PREFER']};
 function learning(g){const sc=g.scorecard,P=g.progression,last=P.at(-1);

@@ -97,11 +97,19 @@ Plain code checks every decision before the cage sees it:
 - A decision whose reason cites no numbers is dropped.
 - An exit whose own reason argues for holding (for example "keep the position open" or "thesis intact") is dropped and logged, never executed.
 
+### Missed-runner tracker
+
+Every spot coin the swarm said no to (rejected by verify, skipped by the trader or refused by the cage) is tracked once per coin per 2 h. Right after the skip, the tracker reads its CoinGecko onchain price, then again about 1 h and 2 h later. A coin that rose 25% or more at a check is a **missed runner**; one that fell 25% or more counts as a **dodged** drop. Results live in SQLite (`missed_runners`) with the stage, reason code and detail that caused the skip.
+
+- **Lowest priority on the rate budget.** Re-checks batch up to 30 mints per `token_price` call on their own lane, behind exits, cage, candles, discovery, stocks and perps. They are skipped entirely while any other call waits. At most 90 mints are priced per minute.
+- **Honest sampling.** The move is measured from the price read at skip time, at the +1h and +2h checks only (not a candle high). A check that cannot be taken within 15 min of its due time is recorded as missed, never filled in late. A coin the swarm entered anyway is not counted.
+- **Hindsight, not a rule.** The summary (runners, dodged drops, which skip reasons caused them) goes into each learning run, the trader's memory, `pnpm report` and the dashboard. The cage and the learning gate never read it; a test pins that verdicts are identical with or without missed-runner data.
+
 ### Dashboard
 
 `pnpm dashboard` runs the dashboard as its own process beside the swarm. It opens the swarm's database **read-only** and keeps its own price marks and API-call snapshots in `data/dashboard.db`.
 
-- Everything is shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`, default 60): equity curve, realized and marked P&L, wins and losses, active lessons and win-rate progression, spot / stocks / perps funnels, open and closed positions with Solscan and DexScreener links, every proposal next to its cage verdict, and CoinGecko call counts per endpoint.
+- Everything is shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`, default 60): equity curve, realized and marked P&L, wins and losses, active lessons and win-rate progression, spot / stocks / perps funnels, open and closed positions with Solscan and DexScreener links, missed runners and why they were skipped, every proposal next to its cage verdict, and CoinGecko call counts per endpoint.
 - **Private by default**: HTTP Basic with `DASHBOARD_USER` / `DASHBOARD_PASSWORD`. With no password and not public, it answers 401 to everyone. A signed-in owner of a private dashboard can switch to a live view.
 - `DASHBOARD_PUBLIC=true` opens it as a public showcase; the live view is then disabled for everyone.
 
@@ -139,7 +147,7 @@ CoinGecko is the only market-data source. Every call goes through one client (`s
 | `/rwas/markets` | Tokenized Stocks scout | tokenized market price |
 | `/derivatives` | perps scout, stocks scout, executor, exits | funding, open interest, basis, perp marks, underlying stock price |
 | `/derivatives/exchanges/list` | perps scout | which venues are Solana venues (once a day) |
-| `/onchain/simple/networks/solana/token_price/{mints}` | cage, exits | reference price for the price-gap check; position marks |
+| `/onchain/simple/networks/solana/token_price/{mints}` | cage, exits, missed-runner tracker | reference price for the price-gap check; position marks; +1h/+2h re-checks of skipped coins (lowest priority) |
 | `/onchain/networks/solana/tokens/{mint}` | executor, cage | token decimals |
 
 The dashboard shows each endpoint's call count for the day (as of its 1h-delayed watermark). Data by [CoinGecko API](https://www.coingecko.com/en/api).
@@ -176,7 +184,7 @@ During the 24h run the scout surfaced one candidate (the SOL perp, with a low sc
 ### Disclosures
 
 - **Manual exits.** 3 positions, all UGR spot, were closed by the operator and are tagged `manual_farm_cleanup`: two at 19:05 UTC (+$1.563, +$0.477) and one at 20:55 UTC (−$0.045), net +$1.995. They were closed by hand after the `chart_farm` rail showed UGR's chart matched a bot-made staircase. The report shows every result with and without them.
-- **Code changes and restarts.** The code was updated during the run, and the paper process restarted 6 times (17:05, 17:07, 18:40, 20:55, 21:21 and 21:36 UTC). Open positions and history persist in SQLite across restarts. The host was down from 20:45:58 to 20:55:05 UTC (about 9 min, no trading or exit checks in that gap). The full change history is in git.
+- **Code changes and restarts.** The code was updated during the run, and the paper process restarted 7 times (17:05, 17:07, 18:40, 20:55, 21:21 and 21:36 UTC on Dec 14, 01:10 UTC on Dec 15). Open positions and history persist in SQLite across restarts. The host was down from 20:45:58 to 20:55:05 UTC (about 9 min, no trading or exit checks in that gap). The full change history is in git.
 - **Paper fill assumptions.** Spot and stock fills are at the live Jupiter quote (USDC ⇄ token, which includes route price impact). No Solana network or priority fees and no execution slippage beyond the quote are charged. Perps fill at the CoinGecko `/derivatives` price with no funding. Real-mode code exists but was off.
 - **Small sample.** One 24h run and dozens of trades. It is not evidence of future performance.
 

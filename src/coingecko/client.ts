@@ -5,7 +5,7 @@ import type { Store } from '../db.js';
  * The one CoinGecko client. Every scout, the cage and the exit watcher go through it, so one rate budget
  * covers the whole swarm. Lanes share the budget by weight: when the bucket is short, higher-weight lanes go first.
  */
-export type Lane = 'exits' | 'cage' | 'candles' | 'discovery' | 'verify' | 'stocks' | 'perps';
+export type Lane = 'exits' | 'cage' | 'candles' | 'discovery' | 'verify' | 'stocks' | 'perps' | 'counterfactual';
 
 const LANE_PRIORITY: Record<Lane, number> = {
   exits: 0, // open positions are never starved
@@ -15,6 +15,7 @@ const LANE_PRIORITY: Record<Lane, number> = {
   discovery: 3,
   stocks: 4,
   perps: 4,
+  counterfactual: 5, // missed-runner re-checks: last in line, and they also wait while anyone else is queued (see busy)
 };
 
 export class CoinGeckoError extends Error {
@@ -71,6 +72,11 @@ export class CoinGecko {
       throw new CoinGeckoError(res.status, path, `CoinGecko ${res.status} on ${path}: ${text}`);
     }
     return (await res.json()) as T;
+  }
+
+  /** True while any call is waiting for budget: the lowest-priority work (missed-runner re-checks) skips its tick then. */
+  get busy(): boolean {
+    return this.waiters.length > 0 || this.tokens < 1;
   }
 
   stop(): void {

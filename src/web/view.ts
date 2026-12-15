@@ -3,6 +3,7 @@ import { ATTRIBUTION, ATTRIBUTION_URL } from '../coingecko/client.js';
 import type { Config } from '../config.js';
 import type { Store } from '../db.js';
 import { pnlPct, pnlUsd } from '../exits/marks.js';
+import { asOf as rowAsOf, CHECK_OFFSETS_MIN, missedRunnerSummary, RUNNER_PCT } from '../learning/counterfactual.js';
 import type { Position } from '../types.js';
 import { mergeCalls, type MarkBook } from './markbook.js';
 
@@ -150,6 +151,7 @@ export function dashboardView(deps: ViewDeps, now = Date.now(), opts: ViewOpts =
     decisions,
     calls: callsView(book, asOf),
     learning: learningView(store, closed, asOf),
+    missedRunners: missedRunnersView(store, asOf),
     rails: {
       maxPositionUsd: cfg.MAX_POSITION_USD,
       maxOpenPositions: cfg.MAX_OPEN_POSITIONS,
@@ -212,6 +214,42 @@ function learningView(store: Store, closedDesc: Position[], asOf: number) {
     lessonCounts: runs.filter((_, i) => i % step === 0 || i === runs.length - 1).map((r) => ({ t: r.at, lessons: r.lessons.length })),
     progression,
   };
+}
+
+const MISSED_WINDOW_MS = 24 * 3_600_000;
+const MISSED_ROWS = 25;
+
+/**
+ * Missed runners as they stood at the watermark: skips in the last 24h up to `asOf`, each cut back with the tracker's
+ * own `asOf` (checks and entries after the watermark are blanked, then the row is re-judged). Only rows with a priced
+ * check by then are listed; runners first, then by best move. Hindsight only: nothing here feeds the cage.
+ */
+function missedRunnersView(store: Store, asOf: number) {
+  const since = asOf - MISSED_WINDOW_MS;
+  const { top: _top, ...summary } = missedRunnerSummary(store, since, asOf, 10);
+  const rows = store
+    .listMissedRunners(since, asOf)
+    .map((r) => rowAsOf(r, asOf))
+    .filter((r) => r.enteredAt == null && r.checks.some((c) => c.at != null && c.price != null))
+    .sort((a, b) => Number(b.isRunner) - Number(a.isRunner) || (b.maxMovePct ?? -Infinity) - (a.maxMovePct ?? -Infinity))
+    .slice(0, MISSED_ROWS)
+    // Only what the card shows: no due times (future), no folded-miss bookkeeping (lastMissAt, misses) written later.
+    .map(({ id, mint, symbol, pool, stage, code, detail, skipAt, basePrice, checks, maxMovePct, minMovePct, isRunner }) => ({
+      id,
+      mint,
+      symbol,
+      pool,
+      stage,
+      code,
+      detail,
+      skipAt,
+      basePrice,
+      checks: checks.map(({ offsetMin, at, price, movePct }) => ({ offsetMin, at, price, movePct })),
+      maxMovePct,
+      minMovePct,
+      isRunner,
+    }));
+  return { ...summary, runnerPct: RUNNER_PCT, offsetsMin: [...CHECK_OFFSETS_MIN], windowHours: MISSED_WINDOW_MS / 3_600_000, rows };
 }
 
 /** Delayed CoinGecko call totals, endpoints merged under the one path normalizer (older rows kept raw address lists). */

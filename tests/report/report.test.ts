@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Store } from '../../src/db.js';
+import type { MissedRunner } from '../../src/learning/counterfactual.js';
 import {
   backupSqlite, buildReport, callsInWindow, gatherReport, MANUAL_EXIT, maxDrawdown, renderMarkdown, reportWindow, runLogStats, verdictCounts,
 } from '../../src/report.js';
@@ -159,6 +160,70 @@ describe('cage refusals in the window', () => {
       gatherReport(store, null, { window: reportWindow(start, 24, now + 1000), startUsd: 1000, runLogText: null, sources: { db: ':memory:', dashboardDb: null, runLog: null } }),
     );
     expect(r.verdicts.refused).toEqual([{ code: 'chart_farm', n: 1 }]);
+  });
+});
+
+describe('missed runners', () => {
+  const MINT_A = 'RunA111111111111111111111111111111111111111';
+  /** A tracked skip priced at 1 with checks at +1 h and +2 h; `takenAt` overrides when each check was taken. */
+  function missed(o: { mint: string; symbol: string; skipAt: number; moves: [number, number]; stage?: MissedRunner['stage']; code?: string; takenAt?: [number, number] }): MissedRunner {
+    const checks = [60, 120].map((offsetMin, k) => {
+      const dueAt = o.skipAt + offsetMin * MIN;
+      return { offsetMin, dueAt, at: o.takenAt?.[k] ?? dueAt, price: 1 + o.moves[k]! / 100, movePct: o.moves[k]! };
+    });
+    const maxMovePct = Math.max(...o.moves);
+    return {
+      id: `${o.mint}:${o.skipAt}`, candidateId: `spot:${o.mint}`, mint: o.mint, symbol: o.symbol, pool: null, stage: o.stage ?? 'trader', code: o.code ?? 'skip',
+      detail: 'thin', skipAt: o.skipAt, lastMissAt: o.skipAt, misses: 1, basePrice: 1, basePriceAt: o.skipAt + MIN, checks,
+      maxMovePct, minMovePct: Math.min(...o.moves), isRunner: maxMovePct >= 25, enteredAt: null,
+    };
+  }
+
+  it('counts checks up to the cutoff only: a jump re-priced after it is not a runner yet', () => {
+    const store = new Store(':memory:');
+    const cutoff = T0 + 24 * H;
+    store.saveMissedRunner(missed({ mint: MINT_A, symbol: 'RUNA', skipAt: T0 + 2 * H, moves: [10, 60], stage: 'cage', code: 'chart_bleed' }));
+    store.saveMissedRunner(missed({ mint: 'DumpB', symbol: 'DUMPB', skipAt: T0 + 3 * H, moves: [-30, -40], stage: 'verify', code: 'low_liquidity' }));
+    // Skipped 90 min before the cutoff: its +1 h check (+5%) is in, its +2 h check (+80%) lands after the cutoff.
+    store.saveMissedRunner(missed({ mint: 'LateC', symbol: 'LATEC', skipAt: cutoff - 90 * MIN, moves: [5, 80] }));
+    // Skipped after the cutoff: outside the window altogether.
+    store.saveMissedRunner(missed({ mint: 'AfterD', symbol: 'AFTERD', skipAt: cutoff + H, moves: [90, 90] }));
+
+    const r = report(store, T0 + 30 * H);
+    expect(r.missedRunners).toMatchObject({ tracked: 3, checked: 3, runners: 1, dodged: 1, runnerPct: 25, trackerFirstAt: T0 + 2 * H });
+    expect(r.missedRunners.top.map((x) => x.symbol)).toEqual(['RUNA']);
+    expect(r.missedRunners.byReason).toContainEqual({ stage: 'trader', code: 'skip', checked: 1, runners: 0, dodged: 0 });
+    expect(r.missedRunners.byReason).toContainEqual({ stage: 'verify', code: 'low_liquidity', checked: 1, runners: 0, dodged: 1 });
+
+    const md = renderMarkdown(r);
+    expect(md).toContain('## Missed runners');
+    expect(md).toContain('| cage | `chart_bleed` | 1 | 1 | 0 |');
+    expect(md).toContain(`| RUNA | \`${MINT_A}\` | cage / \`chart_bleed\` | 2026-12-10 08:00Z | +60.0% |`);
+    expect(md).not.toContain('LATEC |');
+    expect(md).not.toContain('AFTERD');
+    // JSON carries the same section.
+    expect(JSON.parse(JSON.stringify(r)).missedRunners.runners).toBe(1);
+
+    // Once the cutoff passes the late check, the same row counts.
+    const later = buildReport(
+      gatherReport(store, null, { window: reportWindow(new Date(T0 + 2 * H).toISOString(), 24, T0 + 40 * H), startUsd: 1000, runLogText: null, sources: { db: ':memory:', dashboardDb: null, runLog: null } }),
+    );
+    expect(later.missedRunners.top.map((x) => x.symbol)).toContain('LATEC');
+  });
+
+  it('says not yet running with an empty table or no table, and when the tracker started if it has rows elsewhere', () => {
+    const empty = new Store(':memory:');
+    expect(renderMarkdown(report(empty, T0 + 30 * H))).toContain('No missed-runner data in this window (not yet running).');
+
+    const old = new Store(':memory:');
+    old.db.exec('DROP TABLE missed_runners'); // a DB written before the tracker existed
+    const r = report(old, T0 + 30 * H);
+    expect(r.missedRunners).toMatchObject({ tracked: 0, checked: 0, runners: 0, byReason: [], top: [], trackerFirstAt: null });
+    expect(renderMarkdown(r)).toContain('No missed-runner data in this window (not yet running).');
+
+    const late = new Store(':memory:');
+    late.saveMissedRunner(missed({ mint: MINT_A, symbol: 'RUNA', skipAt: T0 + 26 * H, moves: [50, 50] }));
+    expect(renderMarkdown(report(late, T0 + 30 * H))).toContain('No missed-runner data in this window (tracker started 2026-12-11 08:00Z).');
   });
 });
 
