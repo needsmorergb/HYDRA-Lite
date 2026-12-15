@@ -188,7 +188,19 @@ h2 b{color:var(--text);font:500 12.5px/16px var(--mono);letter-spacing:.01em;tex
 .why{font-size:13px;color:var(--mute);margin-top:6px}.why summary{cursor:pointer;color:var(--acc);list-style:none;display:inline;font-weight:600}.why summary::-webkit-details-marker{display:none}
 .quote{font-size:14px;line-height:21px;color:var(--text);border-left:2px solid rgba(75,161,228,.55);padding:2px 0 2px 12px;margin:10px 0;background:linear-gradient(90deg,rgba(75,161,228,.06),transparent 60%)}
 .ev{font:12px/18px var(--mono);color:var(--mute);margin-top:6px}.ev div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.more{margin-top:10px}
+/* Bounded panels: long lists scroll inside their card, so the page stays short. */
+.scroll{max-height:360px;overflow-y:auto;overscroll-behavior:contain}
+.rows.scroll{margin:0 -12px;padding:0 12px}
+.scroll thead th{position:sticky;top:0;z-index:1;padding-top:8px;background:#0c0f19;box-shadow:inset 0 -1px 0 var(--line)}
+/* Scrollbars as the HYDRA site draws them: obsidian track, muted thumb, accent glow on hover.
+   Blink drops ::-webkit-scrollbar once scrollbar-color is set, so the standard pair is only for browsers without it. */
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+html::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:rgba(150,170,255,.16);border:2px solid transparent;border-radius:8px;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background-color:var(--acc);border-width:1px;box-shadow:0 0 10px rgba(75,161,228,.6)}
+::-webkit-scrollbar-thumb:active{background-color:var(--acchi)}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:rgba(150,170,255,.22) transparent}html{scrollbar-color:rgba(150,170,255,.22) var(--bg)}}
 /* token identity: full CA, copy, DexScreener, Solscan */
 .tok{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px}
 .ca{font:12px/18px var(--mono);color:#d5dbe6;background:var(--well);border:1px solid var(--line2);border-radius:7px;padding:3px 8px;user-select:all;-webkit-user-select:all;word-break:break-all;cursor:text}
@@ -238,7 +250,7 @@ background:linear-gradient(180deg,var(--s3),var(--s1)) padding-box,linear-gradie
 @media (max-width:1023px){.c7,.c5,.c4,.c8{grid-column:span 12}.hero,.pitch,.foot .in{grid-template-columns:1fr}.pitch{align-items:start}}
 @media (min-width:640px) and (max-width:1023px){.lanes3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}
 @media (max-width:599px){:root{--gut:14px}.bar{position:relative}.top{min-height:56px}.mark{width:28px;height:28px}.sub{font-size:9.5px;letter-spacing:.08em}
-.credit{order:3}.run{width:100%}.prog{flex:1;width:auto}main{gap:12px}.card{padding:16px}.herocard{padding:16px}.pitch{padding-top:16px}.pitch .lead{font-size:15px;line-height:23px}
+.credit{order:3}.run{width:100%}.prog{flex:1;width:auto}main{gap:12px}.card{padding:16px}.scroll{max-height:320px}.rows.scroll{margin:0 -8px;padding:0 8px}.herocard{padding:16px}.pitch{padding-top:16px}.pitch .lead{font-size:15px;line-height:23px}
 .eq{font-size:40px;line-height:46px}.delta{vertical-align:8px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.steps{grid-template-columns:1fr}.row{margin:0 -8px;padding:10px 8px}
 .fr{grid-template-columns:96px 1fr 52px}.wm{display:none}.hide-s{display:none}.foot .in{padding-top:32px}.cgcard .cgname{font-size:18px}}
 @media (min-width:600px){.kpis.statrow{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -290,20 +302,20 @@ background:linear-gradient(180deg,var(--s3),var(--s1)) padding-box,linear-gradie
 
   <section class="card c12" id="doh" aria-labelledby="h-doh"></section>
 
-  <section class="card c7" aria-labelledby="h-open"><h2 id="h-open">Open positions <b id="opencount"></b></h2><div class="rows" id="open"></div></section>
-  <section class="card c5" aria-labelledby="h-dec"><h2 id="h-dec">Latest decisions <b id="deccount"></b></h2><div class="rows" id="decisions"></div></section>
+  <section class="card c7" aria-labelledby="h-open"><h2 id="h-open">Open positions <b id="opencount"></b></h2><div class="rows scroll" id="open" tabindex="0" aria-label="Open positions"></div></section>
+  <section class="card c5" aria-labelledby="h-dec"><h2 id="h-dec">Latest decisions <b id="deccount"></b></h2><div class="rows scroll" id="decisions" tabindex="0" aria-label="Latest decisions"></div></section>
 
   <section class="c12 lanes3" id="lanes" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px"></section>
 
-  <section class="card c7" aria-labelledby="h-closed"><h2 id="h-closed">Closed trades <b id="closedcount"></b></h2><div class="rows" id="closed"></div></section>
-  <section class="card c5 api" aria-labelledby="h-api"><h2 id="h-api">CoinGecko API calls <b id="apitotal"></b></h2><div id="api"></div></section>
+  <section class="card c7" aria-labelledby="h-closed"><h2 id="h-closed">Closed trades <b id="closedcount"></b></h2><div class="rows scroll" id="closed" tabindex="0" aria-label="Closed trades"></div></section>
+  <section class="card c5 api" aria-labelledby="h-api"><h2 id="h-api">CoinGecko API calls <b id="apitotal"></b></h2><div class="scroll" id="api" tabindex="0" aria-label="CoinGecko API calls by endpoint"></div></section>
 
   <section class="card c12" id="missedsec" aria-labelledby="h-missed"><h2 id="h-missed">Missed Runners &amp; Why Skipped <b id="missedline"></b></h2><div id="missed"></div></section>
 
   <section class="card c12" id="learn" aria-labelledby="h-learn"><h2 id="h-learn">Self-learning <b id="learnline"></b></h2>
     <div class="hero"><div><div class="kpis" id="learnkpis"></div><p class="mute" style="font-size:13px;margin:12px 0 0">After every closed trade the agent compares winners with losers and writes evidence-cited lessons. Lessons can only make it more selective: they hide or refuse entries, never raise size, positions or loss limits.</p></div>
     <div class="chart" id="learnchart"></div></div>
-    <div class="rows" id="lessons" style="margin-top:12px"></div>
+    <div class="rows scroll" id="lessons" style="margin-top:12px" tabindex="0" aria-label="Active lessons"></div>
   </section>
 
   <section class="card c12" aria-labelledby="h-how">
@@ -389,7 +401,7 @@ const openKeys=new Set();
 document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){e.target.open?openKeys.add(k):openKeys.delete(k)}},true);
 const det=(k,summary,body)=>'<details class="why" data-k="'+esc(k)+'"'+(openKeys.has(k)?' open':'')+'><summary>'+summary+'</summary>'+body+'</details>';
 const evidence=ev=>ev&&ev.length?'<div class="ev">'+ev.map(e=>'<div title="'+esc(e.endpoint)+'">'+esc(e.endpoint.replace('/onchain/networks/solana',''))+' · '+esc(e.field)+' · '+esc(typeof e.value==='number'?e.value.toLocaleString('en-US',{maximumFractionDigits:6}):e.value)+'</div>').join('')+'</div>':'';
-let S=null,lastOk=0,fails=0,showAll={};
+let S=null,lastOk=0,fails=0;
 ${founder ? FOUNDER_SCRIPT : PUBLIC_SCRIPT}
 
 const family=c=>c==='ok'||c==='exit_ok'?'ok':c.startsWith('chart_')?'chart':c==='cooldown'||c==='learned_block'?'learn':'risk';
@@ -505,9 +517,7 @@ function render(){const s=S,a=s.account,L=s.lanes;const tot=k=>L.spot[k]+L.stock
   // decisions
   const refusedN=s.decisions.filter(d=>d.verdict&&!d.verdict.allowed).length;
   $('deccount').textContent='Cage refused '+refusedN+' of the last '+s.decisions.length;
-  const dN=showAll.dec?s.decisions.length:(matchMedia('(max-width:599px)').matches?3:6);
-  $('decisions').innerHTML=(s.decisions.length?s.decisions.slice(0,dN).map(decisionRow).join(''):empty('No proposals before the watermark yet.'))+
-    (s.decisions.length>dN?'<div class="more"><button class="btn" data-more="dec">Show '+(s.decisions.length-dN)+' more</button></div>':'');
+  $('decisions').innerHTML=(s.decisions.length?s.decisions.map(decisionRow).join(''):empty('No proposals before the watermark yet.'));
   // lanes
   const lanes=[['spot','Spot',[['Found',L.spot.found],['Passed scout checks',L.spot.verified],['Entered',L.spot.entered],['Closed',L.spot.closed]],'Scout rejections: '+int(L.spot.rejected)],
     ['stock','Stocks',[['Found',L.stock.found],['Proposals',L.stock.proposals],['Entered',L.stock.entered],['Closed',L.stock.closed]],'Price-gap rejections: '+int(L.stock.priceGapRejects)],
@@ -517,14 +527,13 @@ function render(){const s=S,a=s.account,L=s.lanes;const tot=k=>L.spot[k]+L.stock
     '<div class="funnel">'+rows.map(([lab,v])=>'<div class="fr"><span class="mute">'+lab+'</span><span class="b"><i style="width:'+(v?Math.max(2,100*Math.log10(v+1)/mx):0)+'%"></i></span><span class="n">'+int(v)+'</span></div>').join('')+'</div>'+
     '<div class="r2"><span>Cage '+int(l.allowed)+' allowed · '+int(l.refused)+' refused</span><span>'+esc(note)+'</span><span class="faint">bars: log scale</span></div></div>'}).join('');
   // closed
-  $('closedcount').textContent=a.wins+'W / '+a.losses+'L';const cN=showAll.closed?s.closed.length:5;
-  $('closed').innerHTML=(s.closed.length?s.closed.slice(0,cN).map(p=>posRow(p,false)).join(''):empty('No closed trades before the watermark yet.'))+
-    (s.closed.length>cN?'<div class="more"><button class="btn" data-more="closed">Show all '+s.closed.length+'</button></div>':'');
+  $('closedcount').textContent=a.wins+'W / '+a.losses+'L';
+  $('closed').innerHTML=(s.closed.length?s.closed.map(p=>posRow(p,false)).join(''):empty('No closed trades before the watermark yet.'));
   // api usage
   const c=s.calls;if(!c){$('apitotal').textContent='';$('api').innerHTML=empty('First delayed reading appears '+(s.curve.firstSnapshotAt?'at '+utc(s.curve.firstSnapshotAt+s.delayMin*60e3):'one delay after the recorder starts')+'.')}else{
-    $('apitotal').textContent=int(c.total)+' calls on '+c.day+' (UTC) · '+s.coingeckoTier;const top=showAll.api?c.rows:c.rows.slice(0,6),mx=c.rows[0]?.calls||1;
+    $('apitotal').textContent=int(c.total)+' calls on '+c.day+' (UTC) · '+s.coingeckoTier;const top=c.rows,mx=c.rows[0]?.calls||1;
     $('api').innerHTML='<div class="funnel">'+top.map(r=>'<div class="fr"><span class="lbl" title="'+esc(r.endpoint)+'">'+esc(r.endpoint.replace('/onchain/networks/solana','…/solana').replace('/onchain/simple/networks/solana','…/simple/solana'))+'</span><span class="n">'+int(r.calls)+'</span><span class="b"><i style="width:'+(100*r.calls/mx)+'%"></i></span></div>').join('')+'</div>'+
-    '<div class="r2"><span>snapshot '+utc(c.at)+'</span><span>'+c.rows.length+' endpoints</span></div>'+(c.rows.length>6&&!showAll.api?'<div class="more"><button class="btn" data-more="api">All endpoints</button></div>':'')}
+    '<div class="r2"><span>snapshot '+utc(c.at)+'</span><span>'+c.rows.length+' endpoints</span></div>'}
   learning(s.learning);
   missed(s.missedRunners);
   // how it works + rails
@@ -545,16 +554,15 @@ function missed(m){const o=m.offsetsMin,last=o[o.length-1],P=m.runnerPct;
   const note='<p class="faint" style="font-size:12px;margin:12px 0 0">Hindsight only: never loosens a cage rail. Moves are sampled at '+o.map(offs).join('/')+' from CoinGecko onchain prices.</p>';
   if(!m.checked){$('missed').innerHTML=empty(m.tracked?'Skips are being tracked; no '+offs(o[0])+' check before the watermark yet.':'Tracking starts after the next swarm restart; no checks yet.')+note;return}
   const head='<p style="margin:0 0 12px;font-size:14px"><b class="num">'+int(m.runners)+'</b> of <b class="num">'+int(m.checked)+'</b> checked skips ran ≥ +'+P+'% within '+(last%60===0?last/60+' h':last+' min')+'; <b class="num">'+int(m.dodged)+'</b> dodged a ≥ '+P+'% drop</p>';
-  const reasons='<div class="mrwrap"><table class="mr"><thead><tr><th>Stage</th><th>Code</th><th class="n">Checked</th><th class="n">Runners</th><th class="n">Dodged</th></tr></thead><tbody>'+
+  const reasons='<div class="mrwrap scroll" tabindex="0" aria-label="Skips by reason"><table class="mr"><thead><tr><th>Stage</th><th>Code</th><th class="n">Checked</th><th class="n">Runners</th><th class="n">Dodged</th></tr></thead><tbody>'+
     m.byReason.map(g=>'<tr><td>'+esc(g.stage)+'</td><td><span class="mono">'+esc(g.code)+'</span>'+(codeLabel(g.code)?' <span class="mute">'+esc(codeLabel(g.code))+'</span>':'')+'</td><td class="n num">'+int(g.checked)+'</td><td class="n num">'+int(g.runners)+'</td><td class="n num">'+int(g.dodged)+'</td></tr>').join('')+'</tbody></table></div>';
-  const n=showAll.missed?m.rows.length:10;
-  const rows=m.rows.length?'<div class="mrwrap" style="margin-top:16px"><table class="mr"><thead><tr><th>Token</th><th>Contract</th><th>Why skipped</th><th>Skipped</th>'+o.map(x=>'<th class="n">'+offs(x)+'</th>').join('')+'<th></th></tr></thead><tbody>'+
-    m.rows.slice(0,n).map(r=>'<tr><td><div class="r1">'+av(r.symbol,r.mint)+'<span class="sym">'+esc(r.symbol)+'</span></div></td><td class="mrtok">'+tok(r.mint,r.symbol)+'</td>'+
+  const rows=m.rows.length?'<div class="mrwrap scroll" style="margin-top:16px" tabindex="0" aria-label="Missed runners by token"><table class="mr"><thead><tr><th>Token</th><th>Contract</th><th>Why skipped</th><th>Skipped</th>'+o.map(x=>'<th class="n">'+offs(x)+'</th>').join('')+'<th></th></tr></thead><tbody>'+
+    m.rows.map(r=>'<tr><td><div class="r1">'+av(r.symbol,r.mint)+'<span class="sym">'+esc(r.symbol)+'</span></div></td><td class="mrtok">'+tok(r.mint,r.symbol)+'</td>'+
       '<td><span class="chip">'+esc(String(r.stage).toUpperCase())+'</span> <span class="chip k">'+esc(r.code)+'</span>'+(r.detail?'<div class="ev"><div title="'+esc(r.detail)+'">'+esc(r.detail)+'</div></div>':'')+'</td>'+
       '<td class="mono" style="white-space:nowrap">'+time(r.skipAt,S.asOf)+'</td>'+o.map(x=>'<td class="n">'+moveCell(r.checks.find(c=>c.offsetMin===x))+'</td>').join('')+
-      '<td>'+(r.isRunner?'<span class="chip ok">Runner</span>':r.minMovePct!=null&&r.minMovePct<=-P?'<span class="chip no">Dodged</span>':'')+'</td></tr>').join('')+'</tbody></table></div>'+
-    (m.rows.length>n?'<div class="more"><button class="btn" data-more="missed">Show '+(m.rows.length-n)+' more</button></div>':''):'';
-  $('missed').innerHTML=head+reasons+rows+note}
+      '<td>'+(r.isRunner?'<span class="chip ok">Runner</span>':r.minMovePct!=null&&r.minMovePct<=-P?'<span class="chip no">Dodged</span>':'')+'</td></tr>').join('')+'</tbody></table></div>':'';
+  const box=$('missed'),at=[...box.querySelectorAll('.scroll')].map(e=>e.scrollTop);
+  box.innerHTML=head+reasons+rows+note;box.querySelectorAll('.scroll').forEach((e,i)=>{e.scrollTop=at[i]||0})}
 
 const SEV={block:['no','BLOCK'],avoid:['sl','AVOID'],prefer:['ok','PREFER']};
 function learning(g){const sc=g.scorecard,P=g.progression,last=P.at(-1);
@@ -579,8 +587,7 @@ function learning(g){const sc=g.scorecard,P=g.progression,last=P.at(-1);
     return'<div class="row"><div class="r1"><span class="chip '+c[0]+'">'+c[1]+'</span> <span class="chip k">'+esc(l.id)+'</span> <span class="chip">'+esc(l.market)+'</span></div><div class="r2"><span>'+esc(l.text)+'</span></div><div class="r2 faint"><span>evidence: '+l.trades+' trades · '+l.wins+'W/'+l.losses+'L · '+signed(l.pnlUsd)+'</span><span>since '+utc(l.createdAt,S.asOf)+'</span></div></div>'}).join('')
     :empty('No lessons yet: the agent learns after 6 closed trades with a repeated pattern.')}
 
-document.addEventListener('click',e=>{const c=e.target.closest('[data-copy]');if(c){copyText(c.dataset.copy).then(ok=>flash(c,ok));return}
-  const b=e.target.closest('[data-more]');if(b){showAll[b.dataset.more]=true;render()}});
+document.addEventListener('click',e=>{const c=e.target.closest('[data-copy]');if(c){copyText(c.dataset.copy).then(ok=>flash(c,ok));return}});
 $('railsec').dataset.k='rails';
 $('copy').addEventListener('click',async()=>{if(!S)return;const a=S.account,r=S.run,h=r.startedAt?Math.min(r.hours,Math.floor((S.asOf-r.startedAt)/3600e3)+1):null;
   const txt='HYDRA-Lite paper run'+(h?', hour '+h+'/'+r.hours:'')+': equity '+money(a.equityUsd)+' ('+pct((a.equityUsd-a.startUsd)*100/a.startUsd)+'), '+(S.lanes.spot.entered+S.lanes.stock.entered+S.lanes.perp.entered)+' trades, '+a.wins+'W/'+a.losses+'L, Cage refused '+(S.lanes.spot.refused+S.lanes.stock.refused+S.lanes.perp.refused)+'. Autonomous Solana long-tail swarm on CoinGecko API data. '+(S.live?'FOUNDER LIVE (0m delay, not public)':delayShort(S.delayMin))+'. github.com/needsmorergb/HYDRA-Lite';

@@ -151,6 +151,9 @@ describe('missed runners card: page', () => {
     const { missed, line } = await renderMissed(dashboardView(seeded(), NOW));
     expect(missed).toContain('1</b> of <b class="num">3</b> checked skips ran ≥ +25% within 2 h; <b class="num">1</b> dodged a ≥ 25% drop');
     expect(missed).toContain('<th>Stage</th><th>Code</th>');
+    // Both tables scroll inside the card under a sticky header; every row is rendered, none behind a button.
+    expect(missed.match(/<div class="mrwrap scroll"[^>]*><table class="mr"><thead>/g)).toHaveLength(2);
+    expect(missed).not.toContain('data-more');
     expect(line).toBe('3 checked skips · last 24h');
     for (const mint of [M.runner, M.partial, M.dodged]) {
       expect(missed).toContain(`<code class="ca" title="Contract address (mint)">${mint}</code>`);

@@ -105,6 +105,29 @@ describe('dashboard brand: lockup and footer', () => {
   });
 });
 
+describe('dashboard: bounded scroll panels', () => {
+  it('every long list or table scrolls inside its card, with sticky table headers', () => {
+    for (const id of ['open', 'decisions', 'closed', 'api', 'lessons']) {
+      expect(PUBLIC).toMatch(new RegExp(`<div class="[^"]*\\bscroll\\b[^"]*" id="${id}"[^>]* tabindex="0" aria-label="[^"]+"`));
+    }
+    expect(PUBLIC).toContain('.scroll{max-height:360px;overflow-y:auto;overscroll-behavior:contain}');
+    expect(PUBLIC).toContain('.scroll{max-height:320px}');
+    expect(PUBLIC).toMatch(/\.scroll thead th\{position:sticky;top:0;/);
+    // Nothing hides rows behind a "show more" button any more.
+    expect(PUBLIC).not.toContain('data-more');
+    expect(PUBLIC).not.toContain('showAll');
+  });
+
+  it('themed scrollbars: webkit pseudo-elements, and the standard thin pair only where webkit is missing', () => {
+    expect(PUBLIC).toContain('::-webkit-scrollbar{width:8px;height:8px}');
+    expect(PUBLIC).toMatch(/::-webkit-scrollbar-thumb\{background:rgba\(150,170,255,\.16\);[^}]*border-radius:8px/);
+    expect(PUBLIC).toMatch(/::-webkit-scrollbar-thumb:hover\{[^}]*box-shadow:0 0 10px rgba\(75,161,228,\.6\)\}/);
+    expect(PUBLIC).toMatch(/@supports not selector\(::-webkit-scrollbar\)\{\*\{scrollbar-width:thin;scrollbar-color:[^}]+\}/);
+    // Blink ignores the webkit styling once scrollbar-color applies, so it must never be set unconditionally.
+    expect(PUBLIC.replace(/\/\*.*?\*\//gs, '').replace(/@supports not selector\(::-webkit-scrollbar\)\{.*?\}\}/s, '')).not.toMatch(/scrollbar-(color|width)/);
+  });
+});
+
 describe('dashboard: public page has no live control', () => {
   it('the public page carries no live toggle, link, query or request code', () => {
     for (const s of ['?live', 'live=1', 'data-live', 'Live (Founder)', 'id="seg"', 'Founder live', 'livebadge', 'URLSearchParams', 'replaceState']) {
