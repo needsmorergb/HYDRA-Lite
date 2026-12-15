@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ATTRIBUTION, ATTRIBUTION_URL } from '../../src/coingecko/client.js';
 import { Store } from '../../src/db.js';
 import { MarkBook } from '../../src/web/markbook.js';
+import { CREST_MARK_PNG, FAVICON_PNG } from '../../src/web/brand-assets.js';
 import { page } from '../../src/web/page.js';
 import { dashboardView, REPO_URL } from '../../src/web/view.js';
 import { makeCfg } from '../trader/helpers.js';
@@ -14,6 +15,12 @@ const meta = (html: string, attr: 'name' | 'property', key: string) =>
   html.match(new RegExp(`<meta ${attr}="${key.replace(/[.:]/g, '\\$&')}" content="([^"]*)">`))?.[1];
 const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
 const footer = (html: string) => html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
+/** Width and height of a PNG data URI, read from its IHDR chunk. */
+const pngSize = (uri: string) => {
+  const b = Buffer.from(uri.slice('data:image/png;base64,'.length), 'base64');
+  expect(b.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  return [b.readUInt32BE(16), b.readUInt32BE(20)];
+};
 const emptyView = () => dashboardView({ cfg: makeCfg({}), store: new Store(':memory:'), book: new MarkBook(':memory:') }, NOW);
 
 describe('dashboard brand: head metadata', () => {
@@ -23,14 +30,11 @@ describe('dashboard brand: head metadata', () => {
     expect(meta(PUBLIC, 'name', 'theme-color')).toBe('#020205');
   });
 
-  it('the favicon is the HYDRA hex mark, inline as an SVG data URI (no image file)', () => {
-    const href = PUBLIC.match(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)">/)?.[1] ?? '';
-    expect(href.startsWith('data:image/svg+xml,')).toBe(true);
-    const svg = decodeURIComponent(href.slice('data:image/svg+xml,'.length));
-    expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 64 64"/);
-    expect(svg).toContain('points="32,3 57,17.5 57,46.5 32,61 7,46.5 7,17.5"');
-    expect(svg).toContain('#4BA1E4');
-    expect(PUBLIC).not.toMatch(/\.(png|jpe?g|ico|webp|gif)\b/i);
+  it('the favicon is the official HYDRA favicon, inline as a PNG data URI (no image file)', () => {
+    const href = PUBLIC.match(/<link rel="icon" type="image\/png" sizes="32x32" href="([^"]+)">/)?.[1] ?? '';
+    expect(href).toBe(FAVICON_PNG);
+    expect(pngSize(href)).toEqual([32, 32]);
+    expect(PUBLIC).not.toMatch(/\.(png|jpe?g|ico|webp|gif|svg)\b/i);
   });
 
   it('Open Graph and Twitter tags, with site name HYDRA and no og:url or private host', () => {
@@ -50,7 +54,7 @@ describe('dashboard brand: head metadata', () => {
 describe('dashboard brand: lockup and footer', () => {
   it('header: inline SVG HYDRA mark, HYDRA-LITE wordmark and the subtitle', () => {
     const header = PUBLIC.slice(PUBLIC.indexOf('<header'), PUBLIC.indexOf('</header>'));
-    expect(header).toMatch(/<svg class="mark" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false"><polygon points="32,3 /);
+    expect(header).toContain('<span class="brand"><span class="mark" aria-hidden="true"></span>');
     expect(header).toContain('<span class="word">HYDRA-LITE</span>');
     expect(text(header)).toContain('// by HYDRA · Solana Autonomous Swarm');
     expect(header).toContain('Paper · no real money');
@@ -59,9 +63,18 @@ describe('dashboard brand: lockup and footer', () => {
     expect(PUBLIC).not.toContain('<img');
   });
 
+  it('the mark is the official HYDRA crest, inlined once as a PNG data URI', () => {
+    expect(pngSize(CREST_MARK_PNG)).toEqual([96, 96]);
+    for (const html of [PUBLIC, FOUNDER]) {
+      expect(html).toContain(`.mark{width:32px;height:32px;flex:none;background:url(${CREST_MARK_PNG}) center/contain no-repeat;`);
+      expect(html.split(CREST_MARK_PNG).length - 1).toBe(1);
+      expect(html).not.toContain('<polygon');
+    }
+  });
+
   it('footer: mark, HYDRA-Lite, open-source link, disclaimer', () => {
     const f = footer(PUBLIC);
-    expect(f).toContain('<svg class="mark"');
+    expect(f).toContain('<span class="mark" aria-hidden="true"></span>');
     expect(f).toContain('HYDRA-LITE');
     expect(f).toContain('<span>HYDRA-Lite</span>');
     expect(f).toContain(`<a class="repo" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">Open source (MIT)</a>`);
@@ -125,9 +138,9 @@ describe('dashboard: sub-path safety and no private strings', () => {
       expect(html).not.toMatch(/(href|src|action)="\//);
       expect(html).not.toMatch(/fetch\(\s*['"`]\//);
       expect(html).not.toContain('http://');
-      expect(html).not.toMatch(/url\((?!#)/);
+      expect(html).not.toMatch(/url\((?!#|data:image\/png;base64,)/);
       const attrs = [...html.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]!);
-      for (const u of attrs) expect(u.startsWith('data:image/svg+xml,') || u.startsWith('https://') || u.startsWith('#')).toBe(true);
+      for (const u of attrs) expect(u.startsWith('data:image/png;base64,') || u.startsWith('https://') || u.startsWith('#')).toBe(true);
       for (const [u] of html.matchAll(/https:\/\/[^\s"'<>()]+/g)) expect(allowed.has(new URL(u).hostname)).toBe(true);
     }
   });

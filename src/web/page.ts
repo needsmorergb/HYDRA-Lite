@@ -1,32 +1,14 @@
 import { ATTRIBUTION, ATTRIBUTION_URL } from '../coingecko/client.js';
+import { CREST_MARK_PNG, FAVICON_PNG } from './brand-assets.js';
 import { REPO_URL } from './view.js';
 
 // Single-file dashboard, no external assets. All dynamic text goes through esc(): token names, symbols and trader
 // reasons come from chain data or model output and are untrusted. Every number renders from api/state; no copy hardcodes one.
 // Every URL the page uses for its own routes is relative to where it is mounted (/, /lite, /lite/ behind a proxy).
 
-/** The HYDRA hex shield, shared by the mark and the favicon. */
-const HEX = 'points="32,3 57,17.5 57,46.5 32,61 7,46.5 7,17.5" fill="#020205" stroke="#4BA1E4" stroke-linejoin="round"';
-
-/** The HYDRA mark: hex shield with three serpent heads, the same artwork as the main site's brand mark. */
-const MARK =
-  `<polygon ${HEX} stroke-width="2.4"/>` +
-  '<path d="M29.5 54 C30 44 30 38 30 32 L27 29 L24 20 L28 13 L32 16 L36 13 L40 20 L37 29 L34 32 C34 38 34 44 34.5 54 Z" fill="#A6D2F9"/>' +
-  '<path d="M28.5 27 L32 30.5 L35.5 27 L32 24 Z" fill="#020205" opacity=".7"/>' +
-  '<path d="M29 54 C22 50 16 45 15 38 L10 35 L12 27 L21 24 L24 31 L19 36 C21 42 25 46 31 50 Z" fill="#4BA1E4"/>' +
-  '<path d="M12 31.5 L19.5 29 L18 33.5 Z" fill="#020205"/>' +
-  '<path d="M35 54 C42 50 48 45 49 38 L54 35 L52 27 L43 24 L40 31 L45 36 C43 42 39 46 33 50 Z" fill="#4BA1E4"/>' +
-  '<path d="M52 31.5 L44.5 29 L46 33.5 Z" fill="#020205"/>' +
-  '<circle cx="29.3" cy="20" r="1.2" fill="#020205"/><circle cx="34.7" cy="20" r="1.2" fill="#020205"/>' +
-  '<circle cx="19" cy="27.5" r="1.1" fill="#020205"/><circle cx="45" cy="27.5" r="1.1" fill="#020205"/>';
-
-/** The mark simplified for a 16px tab (the shield with an H), as the main site does for its favicon. */
-const FAVICON_ART = `<polygon ${HEX} stroke-width="4"/><path d="M22 18 V46 M42 18 V46 M22 32 H42" stroke="#A6D2F9" stroke-width="6" stroke-linecap="round"/>`;
-const FAVICON = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">${FAVICON_ART}</svg>`);
-
 /** The one brand lockup (header and footer): mark, HYDRA-LITE wordmark, subtitle. */
 const LOCKUP =
-  `<span class="brand"><svg class="mark" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">${MARK}</svg>` +
+  '<span class="brand"><span class="mark" aria-hidden="true"></span>' +
   '<span class="lock"><span class="word">HYDRA-LITE</span><span class="sub"><span aria-hidden="true">// </span>by HYDRA · Solana Autonomous Swarm</span></span></span>';
 
 const TITLE = 'HYDRA-Lite · Solana Autonomous Swarm (paper) · 1h delayed';
@@ -71,7 +53,7 @@ const build = (founder: boolean) => /* html */ `<!doctype html>
 <title>${TITLE}</title>
 <meta name="description" content="${DESCRIPTION}">
 <meta name="theme-color" content="#020205"><meta name="color-scheme" content="dark">
-<link rel="icon" type="image/svg+xml" href="${FAVICON}">
+<link rel="icon" type="image/png" sizes="32x32" href="${FAVICON_PNG}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="HYDRA">
 <meta property="og:title" content="${TITLE}">
 <meta property="og:description" content="${DESCRIPTION}">
@@ -101,7 +83,7 @@ a{color:var(--acc);text-decoration:none;transition:color .14s var(--ease)}a:hove
 .grow{flex:1}
 /* brand lockup: mark + mono wide-tracked wordmark + subtitle (header and footer) */
 .brand{display:inline-flex;align-items:center;gap:11px;color:var(--text);min-width:0}
-.mark{width:32px;height:32px;flex:none;filter:drop-shadow(0 0 12px rgba(75,161,228,.35))}
+.mark{width:32px;height:32px;flex:none;background:url(${CREST_MARK_PNG}) center/contain no-repeat;filter:drop-shadow(0 0 12px rgba(75,161,228,.35))}
 .lock{display:flex;flex-direction:column;min-width:0}
 .word{font:700 15px/18px var(--mono);letter-spacing:.24em;font-stretch:112%;color:var(--text);white-space:nowrap}
 .sub{font:500 10px/14px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--mute);white-space:nowrap;margin-top:3px}
