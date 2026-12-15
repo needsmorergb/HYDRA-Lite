@@ -14,6 +14,22 @@ Built for the CoinGecko × Superteam **Long Tail** hackathon (Trading & Financia
 > Paper trading by default. Paper fills are simulated at live Jupiter quotes and are not real trades.
 > An optional real-swap mode exists, off by default, capped per trade and per day.
 
+## Screenshots
+
+From the public showcase at [hydraswarm.si/lite](https://hydraswarm.si/lite), taken Dec 15 after the 24-hour paper run.
+
+**Performance:** equity curve, realized P&L and the swarm's counters (candidates, proposals, entries, CoinGecko calls).
+
+![Dashboard: performance and equity curve](docs/screenshots/dashboard-performance.png)
+
+**Decisions:** open positions, and each trader proposal next to the risk cage's verdict.
+
+![Dashboard: open positions and cage verdicts](docs/screenshots/dashboard-decisions.png)
+
+**CoinGecko usage:** closed trades and the day's CoinGecko API calls by endpoint.
+
+![Dashboard: closed trades and CoinGecko API calls by endpoint](docs/screenshots/dashboard-coingecko-calls.png)
+
 ## What it does
 
 ```mermaid
