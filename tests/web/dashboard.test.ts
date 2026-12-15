@@ -236,7 +236,7 @@ describe('dashboard access gate', () => {
     const page = await fetch(`${base}/`, { headers: basic('founder', 'right-horse-battery') });
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain('Data by CoinGecko API');
+    expect(html).toContain('Powered by CoinGecko API');
     expect(html).toContain('https://dexscreener.com/solana/');
     expect(html).toContain('Copy CA');
     expect(html).toContain('data-copy=');
@@ -319,7 +319,7 @@ describe('dashboard access gate', () => {
       const r = await fetch(`${base}/?live=1`, { headers: h });
       expect(r.status).toBe(200);
       const html = await r.text();
-      expect(html).toContain('Data by CoinGecko API');
+      expect(html).toContain('Powered by CoinGecko API');
       for (const s of ['?live', 'data-live', 'Live (Founder)', 'id="seg"', 'Founder live']) expect(html).not.toContain(s);
     }
   });

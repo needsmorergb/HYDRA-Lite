@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { paperCash, positionsAt } from './account.js';
+import { ATTRIBUTION } from './coingecko/client.js';
 import type { Store } from './db.js';
 import { pnlUsd } from './exits/marks.js';
 import { missedRunnerSummary, RUNNER_PCT, type MissedRunnerSummary } from './learning/counterfactual.js';
@@ -681,7 +682,7 @@ export function renderMarkdown(r: Report): string {
       );
     }
   }
-  out.push('\nData by CoinGecko API.');
+  out.push(`\n${ATTRIBUTION}.`);
   return out.join('\n') + '\n';
 }
 

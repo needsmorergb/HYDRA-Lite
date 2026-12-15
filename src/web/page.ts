@@ -105,7 +105,7 @@ ${founder ? FOUNDER_CSS : ''}.pill[hidden]{display:none}
 .dot.live{background:var(--gain);box-shadow:0 0 10px var(--gain)}.dot.live::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1.5px solid var(--gain);animation:ping 1.8s cubic-bezier(0,0,.2,1) infinite}
 .dot.quiet{background:var(--warn);box-shadow:0 0 8px var(--warn)}.dot.err{background:var(--loss);box-shadow:0 0 8px var(--loss)}
 @keyframes ping{0%{transform:scale(.6);opacity:.9}80%,100%{transform:scale(1.8);opacity:0}}
-/* CoinGecko credit: the partner's own green as its signifier, never a P&L colour */
+/* CoinGecko credit: CoinGecko's own green as its signifier, never a P&L colour */
 .credit{display:inline-flex;align-items:center;gap:8px;font:600 12px/18px var(--mono);letter-spacing:.04em;color:var(--text);padding:6px 13px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.03);white-space:nowrap;transition:border-color .14s,box-shadow .14s}
 .credit:hover{color:#fff;border-color:rgba(141,198,63,.6);box-shadow:0 0 0 3px rgba(141,198,63,.1)}
 .cgdot{width:8px;height:8px;flex:none;border-radius:50%;background:var(--cg);box-shadow:0 0 10px rgba(141,198,63,.55)}
@@ -342,7 +342,7 @@ background:linear-gradient(180deg,var(--s3),var(--s1)) padding-box,linear-gradie
     <p>Nothing here is a recommendation to buy any token. Long-tail Solana tokens are extremely risky; many go to zero.</p>
     <nav class="flinks" aria-label="Project"><span>HYDRA-Lite</span><span aria-hidden="true">·</span>${ext(REPO_URL, 'repo', 'Open source (MIT)')}<span aria-hidden="true">·</span><span>Built for the CoinGecko Long Tail Hackathon</span><span aria-hidden="true">·</span><span>Model <span id="model2">—</span></span><span aria-hidden="true">·</span><span>CoinGecko <span id="tier">—</span></span></nav>
   </div>
-  ${ext(ATTRIBUTION_URL, 'cgcard', `<span class="eyebrow"><span class="idx">Data</span>Market data partner</span><span class="cgname"><span class="cgdot" aria-hidden="true"></span>${ATTRIBUTION} ↗</span><span class="cgsub">Every candidate carries its CoinGecko evidence (endpoint · field · value). Not affiliated with or endorsed by CoinGecko.</span>`)}
+  ${ext(ATTRIBUTION_URL, 'cgcard', `<span class="eyebrow"><span class="idx">Data</span>Data source</span><span class="cgname"><span class="cgdot" aria-hidden="true"></span>${ATTRIBUTION} ↗</span><span class="cgsub">Every candidate carries its CoinGecko evidence (endpoint · field · value). Not affiliated with or endorsed by CoinGecko.</span>`)}
 </div></footer>
 <script>
 "use strict";

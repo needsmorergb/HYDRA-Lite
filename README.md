@@ -3,7 +3,11 @@
 A small autonomous trading swarm for Solana, driven by CoinGecko API data.
 **Scouts propose, an LLM trader (HYDRA) decides, and a deterministic risk cage gates every entry.** Exits always run.
 
-**Data by [CoinGecko API](https://www.coingecko.com/en/api).**
+**Live showcase (public, 1 hour delayed): [hydraswarm.si/lite](https://hydraswarm.si/lite)**
+
+[![HYDRA-Lite](https://hydraswarm.si/og-lite.png)](https://hydraswarm.si/lite)
+
+**Powered by [CoinGecko API](https://www.coingecko.com/en/api).** Architecture: [diagram below](#what-it-does).
 
 Built for the CoinGecko × Superteam **Long Tail** hackathon (Trading & Financial Markets track).
 
@@ -157,7 +161,7 @@ CoinGecko is the only market-data source. Every call goes through one client (`s
 | `/onchain/simple/networks/solana/token_price/{mints}` | cage, exits, missed-runner tracker | reference price for the price-gap check; position marks; +1h/+2h re-checks of skipped coins (lowest priority) |
 | `/onchain/networks/solana/tokens/{mint}` | executor, cage | token decimals |
 
-The dashboard shows each endpoint's call count for the day (as of its 1h-delayed watermark). Data by [CoinGecko API](https://www.coingecko.com/en/api).
+The dashboard shows each endpoint's call count for the day (as of its 1h-delayed watermark). Powered by [CoinGecko API](https://www.coingecko.com/en/api).
 
 ## How Solana is used
 

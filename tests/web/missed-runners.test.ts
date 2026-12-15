@@ -200,7 +200,7 @@ describe('missed runners card: page', () => {
     expect(missed).toContain('Hindsight only: never loosens a cage rail. Moves are sampled at +1h/+2h from CoinGecko onchain prices.');
     expect(missed).toContain('with a pool of at least $25.0k at +2h; any jump over +1,000% or a frozen price is bad data, not a runner.');
     expect(page(false)).toContain('Missed Runners &amp; Dodged Dumps');
-    expect(page(false)).toContain('Data by CoinGecko API');
+    expect(page(false)).toContain('Powered by CoinGecko API');
   });
 
   it('with no sustained runner the Missed Runners table says so instead of showing dumps', async () => {

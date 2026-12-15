@@ -83,11 +83,14 @@ describe('dashboard brand: lockup and footer', () => {
   });
 
   it('CoinGecko credit: prominent in the header and the footer, linking to the API page', () => {
-    expect(ATTRIBUTION).toBe('Data by CoinGecko API');
+    expect(ATTRIBUTION).toBe('Powered by CoinGecko API');
     expect(ATTRIBUTION_URL).toBe('https://www.coingecko.com/en/api');
     const links = PUBLIC.match(/<a class="(credit|cgcard)" href="https:\/\/www\.coingecko\.com\/en\/api" target="_blank" rel="noopener noreferrer">/g) ?? [];
     expect(links).toHaveLength(2);
-    expect(footer(PUBLIC)).toMatch(/<a class="cgcard" href="https:\/\/www\.coingecko\.com\/en\/api"[^>]*>.*Data by CoinGecko API ↗/);
+    expect(footer(PUBLIC)).toMatch(/<a class="cgcard" href="https:\/\/www\.coingecko\.com\/en\/api"[^>]*>.*Powered by CoinGecko API ↗/);
+    expect(footer(PUBLIC)).toContain('Data source');
+    // attribution guide: no wording that implies a partnership or endorsement
+    for (const html of [PUBLIC, FOUNDER]) expect(html).not.toMatch(/partner|official data/i);
   });
 
   it('pitch strip: one-line pitch and headline numbers from the payload', async () => {

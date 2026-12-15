@@ -122,5 +122,5 @@ export function normalizePath(path: string): string {
 }
 
 /** Shown wherever CoinGecko data is displayed (hackathon attribution rule). */
-export const ATTRIBUTION = 'Data by CoinGecko API';
+export const ATTRIBUTION = 'Powered by CoinGecko API';
 export const ATTRIBUTION_URL = 'https://www.coingecko.com/en/api';
