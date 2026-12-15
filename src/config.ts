@@ -90,6 +90,9 @@ const schema = z.object({
 
 export type Config = z.infer<typeof schema>;
 
+/** The shortest delay a public (unauthenticated) dashboard may run with. */
+export const PUBLIC_MIN_DELAY_MIN = 60;
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
@@ -99,6 +102,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const cfg = parsed.data;
   if (cfg.REAL_TRADING && !cfg.SOLANA_KEYPAIR_PATH) {
     throw new Error('REAL_TRADING=true needs SOLANA_KEYPAIR_PATH');
+  }
+  // A public dashboard never shows anything younger than an hour, whatever the delay is set to.
+  if (cfg.DASHBOARD_PUBLIC && cfg.DASHBOARD_DELAY_MIN < PUBLIC_MIN_DELAY_MIN) {
+    throw new Error(`DASHBOARD_PUBLIC=true needs DASHBOARD_DELAY_MIN >= ${PUBLIC_MIN_DELAY_MIN}`);
   }
   return cfg;
 }

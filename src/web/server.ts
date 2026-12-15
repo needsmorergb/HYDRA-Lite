@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type RequestListener, type Server } from 'node:http';
 import type { Config } from '../config.js';
-import { PAGE } from './page.js';
+import { page } from './page.js';
 import { dashboardView, type ViewDeps } from './view.js';
 
 type GateCfg = Pick<Config, 'DASHBOARD_PUBLIC' | 'DASHBOARD_USER' | 'DASHBOARD_PASSWORD'>;
@@ -70,7 +70,7 @@ export function dashboardHandler(deps: ViewDeps, now: () => number = Date.now): 
     }
     if (url.pathname === '/') {
       res.writeHead(200, { ...HEADERS, 'content-type': 'text/html; charset=utf-8', 'cache-control': cache });
-      res.end(PAGE);
+      res.end(page(founderLive(deps.cfg)));
       return;
     }
     res.writeHead(404, HEADERS).end('not found');

@@ -1,14 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { Store } from '../../src/db.js';
 import type { MissedRunner, MissStage } from '../../src/learning/counterfactual.js';
 import { MarkBook } from '../../src/web/markbook.js';
-import { PAGE } from '../../src/web/page.js';
+import { page } from '../../src/web/page.js';
 import { dashboardView, type DashboardView } from '../../src/web/view.js';
 import { makeCfg } from '../trader/helpers.js';
+import { renderPage } from './render.js';
 
 const NOW = Date.parse('2026-12-14T18:00:00Z');
 const MIN = 60_000;
@@ -90,48 +90,10 @@ function timestamps(v: unknown, path = '$', out: [string, number][] = []): [stri
   return out;
 }
 
-/**
- * Runs the page's own script against `view` with a stub DOM and returns what it wrote into #missed. Every element is
- * a permissive stub (any property or call works); ids keep their element so innerHTML can be read back.
- */
-async function renderPage(view: DashboardView): Promise<{ missed: string; line: string }> {
-  const stub = (): unknown => {
-    const props: Record<string | symbol, unknown> = { textContent: '', innerHTML: '', dataset: {}, hidden: false, open: false };
-    return new Proxy(function () {}, {
-      get: (_t, p) => (p === Symbol.toPrimitive ? () => '' : p in props ? props[p] : (props[p] = stub())),
-      set: (_t, p, v) => ((props[p] = v), true),
-      apply: () => stub(),
-    });
-  };
-  const els = new Map<string, { innerHTML: string; textContent: string }>();
-  const document = {
-    hidden: false,
-    body: stub(),
-    getElementById: (id: string) => els.get(id) ?? (els.set(id, stub() as never), els.get(id)),
-    querySelectorAll: () => [],
-    addEventListener: () => {},
-    createElement: () => stub(),
-  };
-  const script = PAGE.slice(PAGE.indexOf('<script>') + '<script>'.length, PAGE.lastIndexOf('</script>'));
-  const payload = JSON.parse(JSON.stringify(view));
-  const errors: unknown[] = [];
-  runInNewContext(script, {
-    document,
-    location: { search: '', pathname: '/' },
-    history: { replaceState: () => {} },
-    navigator: {},
-    URLSearchParams,
-    matchMedia: () => ({ matches: false }),
-    setInterval: () => 0,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-    fetch: async () => ({ ok: true, json: async () => payload }),
-    console: { ...console, error: (e: unknown) => errors.push(e) },
-  });
-  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
-  const missed = els.get('missed')?.innerHTML ?? '';
-  if (!missed) throw new Error(`the page did not render the card (render threw?) ${errors.join(' ')}`);
-  return { missed, line: els.get('missedline')?.textContent ?? '' };
+/** The missed-runners card as the page renders it. */
+async function renderMissed(view: DashboardView): Promise<{ missed: string; line: string }> {
+  const r = await renderPage(view);
+  return { missed: r.html('missed'), line: r.text('missedline') };
 }
 
 describe('missed runners card: 1h delay', () => {
@@ -186,7 +148,7 @@ describe('missed runners card: 1h delay', () => {
 
 describe('missed runners card: page', () => {
   it('renders the summary, the by-reason table, and each row with the full CA, copy and both links', async () => {
-    const { missed, line } = await renderPage(dashboardView(seeded(), NOW));
+    const { missed, line } = await renderMissed(dashboardView(seeded(), NOW));
     expect(missed).toContain('1</b> of <b class="num">3</b> checked skips ran ≥ +25% within 2 h; <b class="num">1</b> dodged a ≥ 25% drop');
     expect(missed).toContain('<th>Stage</th><th>Code</th>');
     expect(line).toBe('3 checked skips · last 24h');
@@ -207,8 +169,8 @@ describe('missed runners card: page', () => {
     expect(missed).toContain('&lt;b&gt;not html&lt;/b&gt;');
     expect(missed).not.toContain('<b>not html</b>');
     expect(missed).toContain('Hindsight only: never loosens a cage rail. Moves are sampled at +1h/+2h from CoinGecko onchain prices.');
-    expect(PAGE).toContain('Missed Runners &amp; Why Skipped');
-    expect(PAGE).toContain('Data by CoinGecko API');
+    expect(page(false)).toContain('Missed Runners &amp; Why Skipped');
+    expect(page(false)).toContain('Data by CoinGecko API');
   });
 
   it('a read-only DB without the tracker table renders the honest empty state, without throwing', async () => {
@@ -221,7 +183,7 @@ describe('missed runners card: page', () => {
       const ro = new Store(file, { readOnly: true });
       const v = dashboardView({ cfg: makeCfg({}), store: ro, book: new MarkBook(':memory:') }, NOW);
       expect(v.missedRunners).toMatchObject({ tracked: 0, checked: 0, runners: 0, dodged: 0, byReason: [], rows: [] });
-      const { missed } = await renderPage(v);
+      const { missed } = await renderMissed(v);
       expect(missed).toContain('Tracking starts after the next swarm restart; no checks yet.');
       expect(missed).toContain('Hindsight only');
       ro.db.close();
@@ -232,6 +194,6 @@ describe('missed runners card: page', () => {
 
   it('an empty table renders the same empty state', async () => {
     const v = dashboardView({ cfg: makeCfg({}), store: new Store(':memory:'), book: new MarkBook(':memory:') }, NOW);
-    expect((await renderPage(v)).missed).toContain('Tracking starts after the next swarm restart; no checks yet.');
+    expect((await renderMissed(v)).missed).toContain('Tracking starts after the next swarm restart; no checks yet.');
   });
 });

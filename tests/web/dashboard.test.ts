@@ -313,6 +313,17 @@ describe('dashboard access gate', () => {
     expect(html).toContain("$('seg').hidden=!s.founder");
   });
 
+  it('DASHBOARD_PUBLIC=true serves the page without the live toggle, even to founder credentials', async () => {
+    const base = await serve({ DASHBOARD_PUBLIC: 'true', DASHBOARD_PASSWORD: 'right-horse-battery' });
+    for (const h of [{}, FOUNDER]) {
+      const r = await fetch(`${base}/?live=1`, { headers: h });
+      expect(r.status).toBe(200);
+      const html = await r.text();
+      expect(html).toContain('Data by CoinGecko API');
+      for (const s of ['?live', 'data-live', 'Live (Founder)', 'id="seg"', 'Founder live']) expect(html).not.toContain(s);
+    }
+  });
+
   it('/healthz is open and carries no data; non-GET is refused', async () => {
     const base = await serve({ DASHBOARD_PASSWORD: 'right-horse-battery' });
     const h = await fetch(`${base}/healthz`);
