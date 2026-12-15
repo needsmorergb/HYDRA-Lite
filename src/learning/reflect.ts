@@ -1,10 +1,11 @@
 import { positionsAt } from '../account.js';
 import type { Ctx } from '../context.js';
 import type { Store } from '../db.js';
-import { cooldownFor, describePredicate, EMPTY_METRICS, exitType, historyFeatures, matches, round } from './features.js';
+import { cooldownFor, describePredicate, EMPTY_METRICS, exitType, featuresFor, historyFeatures, lessonMatches, matches, round } from './features.js';
 import type { AssetKind } from '../types.js';
 import type {
-  Bucket, CooldownReplay, EntryMetrics, LearningCfg, LearningRun, Lesson, LessonEvidence, NumericFeature, Predicate, Scorecard, TradeRecord,
+  Bucket, CooldownReplay, EntryMetrics, Features, LearningCfg, LearningRun, Lesson, LessonEvidence, NumericFeature, Predicate, Scorecard, TradeRecord,
+  Universe,
 } from './types.js';
 
 /**
@@ -21,7 +22,6 @@ export const MIN_SUPPORT = 3;
 export const MAX_COVERAGE = 0.6;
 /** A coin at or under this win rate (over `LEARNING_BLOCK_MIN_TRADES`+ trades, net losing) is blocked, not just avoided. */
 export const COIN_BLOCK_WIN_RATE = 0.2;
-/** With no new close, reflect again after this long anyway (keeps the progression series moving). */
 /** A feature pattern (not a single coin) needs this many distinct coins before it may block rather than avoid. */
 export const BLOCK_MIN_COINS = 3;
 /**
@@ -29,6 +29,16 @@ export const BLOCK_MIN_COINS = 3;
  * rule, the losses of an anti-pattern) is that coin's lesson in disguise.
  */
 export const MAX_COIN_SHARE = 0.5;
+/**
+ * A feature pattern that matches more than this share of the market's recently verified candidates means "don't trade
+ * this market", not a mistake to avoid: it is dropped. Coin lessons are never capped.
+ */
+export const MAX_UNIVERSE_COVERAGE = 0.6;
+/** A market with fewer recently verified candidates than this is too small to judge coverage: the cap is skipped. */
+export const MIN_UNIVERSE = 10;
+/** The universe reflect() caps against: each market's candidates verified (or re-verified) within this long. */
+export const UNIVERSE_WINDOW_MS = 24 * 60 * 60_000;
+/** With no new close, reflect again after this long anyway (keeps the progression series moving). */
 export const PERIODIC_MS = 30 * 60_000;
 
 const METRIC_FEATURES: (keyof EntryMetrics)[] = [
@@ -166,8 +176,15 @@ function quantileCuts(values: number[]): number[] {
   return [...cuts];
 }
 
-function candidateGroups(trades: TradeRecord[]): Group[] {
+/** The groups a lesson may name: one per coin (`'coin'`), or one per feature cut and side (`'feature'`). */
+function candidateGroups(trades: TradeRecord[], of: 'coin' | 'feature'): Group[] {
   const groups: Group[] = [];
+  if (of === 'coin') {
+    const byCoin = new Map<string, TradeRecord[]>();
+    for (const t of trades) byCoin.set(t.candidateId, [...(byCoin.get(t.candidateId) ?? []), t]);
+    for (const [candidateId, members] of byCoin) groups.push({ predicate: { feature: 'candidateId', op: 'eq', value: candidateId }, members });
+    return groups;
+  }
   for (const feature of [...METRIC_FEATURES, ...HISTORY_FEATURES]) {
     const known = trades.filter((t) => t.features[feature] != null);
     if (known.length < MIN_SUPPORT) continue;
@@ -179,39 +196,52 @@ function candidateGroups(trades: TradeRecord[]): Group[] {
       }
     }
   }
-  const byCoin = new Map<string, TradeRecord[]>();
-  for (const t of trades) byCoin.set(t.candidateId, [...(byCoin.get(t.candidateId) ?? []), t]);
-  for (const [candidateId, members] of byCoin) groups.push({ predicate: { feature: 'candidateId', op: 'eq', value: candidateId }, members });
   return groups;
 }
 
 /**
  * Turns closed trades into at most `LEARNING_MAX_LESSONS` lessons, blocks first, then ranked by dollars explained. Each
  * market (spot, stock, perp) is mined from its own trades against its own baseline, so every lesson belongs to one market
- * and never touches another (a spot scout score says nothing about a tokenized stock). Pure: same trades, same lessons.
+ * and never touches another (a spot scout score says nothing about a tokenized stock). `universe` is, per market, the
+ * candidates a lesson would act on (see `verifiedUniverse`); a market without one skips the coverage cap. Pure: same
+ * trades and universe, same lessons.
  */
-export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number): Lesson[] {
+export function mine(trades: TradeRecord[], cfg: LearningCfg, now: number, universe: Universe = {}): Lesson[] {
   const byMarket = new Map<AssetKind, TradeRecord[]>();
   for (const t of trades) byMarket.set(t.kind, [...(byMarket.get(t.kind) ?? []), t]);
-  const all = [...byMarket].flatMap(([market, ts]) => mineMarket(market, ts, cfg, now));
+  const all = [...byMarket].flatMap(([market, ts]) => mineMarket(market, ts, cfg, now, universe[market] ?? []));
   // Blocks first (they are the lessons the cage enforces), then by dollars explained.
   const blockFirst = (l: Lesson) => (l.severity === 'block' ? 0 : 1);
   return all.sort((a, b) => blockFirst(a) - blockFirst(b) || b.score - a.score).slice(0, cfg.LEARNING_MAX_LESSONS);
 }
 
 /**
- * One market's lessons: at most one anti-pattern and one rule per feature, one per repeat-losing coin. Coins are counted by
- * symbol, so one token under several mints (a farm's clones) is one coin. No coin may hold more than `MAX_COIN_SHARE` of a
+ * One market's lessons: one per repeat-losing coin, then at most one anti-pattern and one rule per feature. Coins are
+ * counted by symbol, so one token under several mints (a farm's clones) is one coin. A coin that got its own lesson is
+ * taught once: its trades (every mint of its symbol) are left out of the feature mining, which then needs
+ * `MIN_TRADES_TO_LEARN` of the rest and measures against their baseline. No coin may hold more than `MAX_COIN_SHARE` of a
  * rule's wins or of an anti-pattern's losses (else it is that coin's lesson in disguise), so a farm's run of wins never
- * survives as a "prefer" rule; a feature pattern blocks only when it spans `BLOCK_MIN_COINS`.
+ * survives as a "prefer" rule; a feature pattern blocks only when it spans `BLOCK_MIN_COINS`, and is dropped when it
+ * matches more than `MAX_UNIVERSE_COVERAGE` of a universe of at least `MIN_UNIVERSE` candidates.
  */
-function mineMarket(market: AssetKind, trades: TradeRecord[], cfg: LearningCfg, now: number): Lesson[] {
+function mineMarket(market: AssetKind, trades: TradeRecord[], cfg: LearningCfg, now: number, universe: Features[]): Lesson[] {
   if (trades.length < MIN_TRADES_TO_LEARN) return [];
+  const coins = bestLessons(market, trades, candidateGroups(trades, 'coin'), cfg, now, []);
+  const taughtIds = new Set(coins.map((l) => String(l.predicate.value)));
+  const taught = new Set(trades.filter((t) => taughtIds.has(t.candidateId)).map(coinKey));
+  const rest = trades.filter((t) => !taught.has(coinKey(t)));
+  if (rest.length < MIN_TRADES_TO_LEARN) return coins;
+  return [...coins, ...bestLessons(market, rest, candidateGroups(rest, 'feature'), cfg, now, universe)];
+}
+
+/** The best lesson per slot (feature and kind, or coin) among `groups`, judged against the baseline of `trades`. */
+function bestLessons(market: AssetKind, trades: TradeRecord[], groups: Group[], cfg: LearningCfg, now: number, universe: Features[]): Lesson[] {
   const sc = scorecard(trades);
   const baseline = { winRate: sc.winRate, avgPnlUsd: sc.expectancyUsd };
   const best = new Map<string, Lesson>(); // one per feature (or per coin)
+  const capped = universe.length >= MIN_UNIVERSE;
 
-  for (const g of candidateGroups(trades)) {
+  for (const g of groups) {
     const n = g.members.length;
     if (n < MIN_SUPPORT || n > trades.length * MAX_COVERAGE) continue;
     const perCoin = g.predicate.feature === 'candidateId';
@@ -230,6 +260,7 @@ function mineMarket(market: AssetKind, trades: TradeRecord[], cfg: LearningCfg, 
     }
     if (!kind) continue;
     if (!perCoin && topCoinShare(g.members.filter((t) => isWin(t) === (kind === 'rule'))) > MAX_COIN_SHARE) continue;
+    if (!perCoin && capped && universeShare(market, g.predicate, universe) > MAX_UNIVERSE_COVERAGE) continue;
     const coins = new Set(g.members.map(coinKey)).size;
     const slot = perCoin ? `coin:${g.predicate.value}` : `${kind}:${g.predicate.feature}`;
     const prev = best.get(slot);
@@ -237,6 +268,23 @@ function mineMarket(market: AssetKind, trades: TradeRecord[], cfg: LearningCfg, 
     best.set(slot, lesson(g, kind, score, { wins, losses, pnl, baseline, coins }, market, cfg, now));
   }
   return [...best.values()];
+}
+
+/** The share of `universe` a lesson with this predicate would tag, by the one lesson matcher the gate and prompt use. */
+function universeShare(market: AssetKind, predicate: Predicate, universe: Features[]): number {
+  return universe.filter((f) => lessonMatches({ market, predicate }, f)).length / universe.length;
+}
+
+/**
+ * The universe reflect() caps feature lessons against: each market's candidates verified within `UNIVERSE_WINDOW_MS`,
+ * with the features the gate would see now. Read-only. `trades` stand in for the closed positions (same history).
+ */
+export function verifiedUniverse(store: Store, trades: TradeRecord[], now: number): Universe {
+  const universe: Universe = {};
+  for (const c of store.listCandidates({ status: 'verified', sinceMs: now - UNIVERSE_WINDOW_MS, limit: 100_000 })) {
+    (universe[c.kind] ??= []).push(featuresFor(c, trades, now));
+  }
+  return universe;
 }
 
 /** One coin per symbol: a token relaunched or farmed under several mints still counts once. */
@@ -321,7 +369,7 @@ function lesson(
 /** One reflection: rebuild lessons from every closed trade, keep their history, record the run. */
 export function reflect(store: Store, cfg: LearningCfg, now: number, trigger: LearningRun['trigger']): LearningRun {
   const trades = tradeRecords(store, now);
-  const fresh = mine(trades, cfg, now);
+  const fresh = mine(trades, cfg, now, verifiedUniverse(store, trades, now));
   const known = new Map(store.listLessons().map((l) => [l.id, l]));
   const added: string[] = [];
   const active: Lesson[] = [];

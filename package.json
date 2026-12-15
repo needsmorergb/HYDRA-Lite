@@ -10,7 +10,8 @@
     "start": "tsx src/main.ts",
     "dashboard": "tsx src/dashboard.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "report": "tsx scripts/export-24h-report.mts"
   },
   "dependencies": {
     "@solana/web3.js": "^1.98.0",

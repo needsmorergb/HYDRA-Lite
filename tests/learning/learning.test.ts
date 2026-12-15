@@ -4,10 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkProposal } from '../../src/cage/index.js';
 import type { Config } from '../../src/config.js';
 import { Store } from '../../src/db.js';
-import { cooldownFor, entryMetrics } from '../../src/learning/features.js';
+import { cooldownFor, entryMetrics, lessonMatches } from '../../src/learning/features.js';
 import { selectivityCheck } from '../../src/learning/gate.js';
 import { traderMemory } from '../../src/learning/memory.js';
-import { learningTick, mine, PERIODIC_MS, reflect, scorecard, tradeRecords } from '../../src/learning/reflect.js';
+import {
+  learningTick, MAX_UNIVERSE_COVERAGE, mine, MIN_UNIVERSE, PERIODIC_MS, reflect, scorecard, tradeRecords, UNIVERSE_WINDOW_MS,
+} from '../../src/learning/reflect.js';
+import type { Features } from '../../src/learning/types.js';
 import { traderTick } from '../../src/trader/index.js';
 import { stripFences, SYSTEM_PROMPT } from '../../src/trader/llm.js';
 import type { AssetKind, Candidate, Position, Proposal } from '../../src/types.js';
@@ -22,7 +25,7 @@ const OTHER = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 /** A closed paper trade with an entry snapshot event (the same record the trader writes on entry). */
 function closedTrade(
   store: Store,
-  o: { id: string; coin: string; symbol: string; pnlUsd: number; closedAt: number; top10?: number; exit?: string; candles?: Record<string, number>; kind?: AssetKind },
+  o: { id: string; coin: string; symbol: string; pnlUsd: number; closedAt: number; top10?: number; gtScore?: number; exit?: string; candles?: Record<string, number>; kind?: AssetKind },
 ): Position {
   const p = pos({
     id: o.id,
@@ -41,7 +44,8 @@ function closedTrade(
   store.savePosition(p);
   if (o.top10 !== undefined) {
     const candles = o.candles ? Object.entries({ 'ohlcv.fetched_at': o.closedAt - 21 * MIN, ...o.candles }).map(([field, value]) => ({ endpoint: '/onchain/networks/solana/pools/{addr}/ohlcv/minute', field, value })) : [];
-    const c = cand({ evidence: [{ endpoint: '/x', field: 'holders.distribution_percentage.top_10', value: o.top10 }, ...candles] }); // no default chart: only these rows
+    const gt = o.gtScore === undefined ? [] : [{ endpoint: '/x', field: 'gt_score', value: o.gtScore }];
+    const c = cand({ evidence: [{ endpoint: '/x', field: 'holders.distribution_percentage.top_10', value: o.top10 }, ...gt, ...candles] }); // no default chart: only these rows
     store.event('trader', 'entered', { positionId: p.id, candidateId: p.candidateId, entryMetrics: entryMetrics(c) });
   }
   return p;
@@ -206,6 +210,90 @@ describe('post-trade reflection', () => {
     expect(spread.find((l) => l.id === 'AP:top10Pct')).toMatchObject({ kind: 'anti_pattern', losses: 4, wins: 3 });
   });
 
+  /**
+   * The live AP:gtScore case: Punch (4 losses, plus a clone under another mint) at gt_score 90, among six other coins at 90
+   * (2W/4L) and eight at 70 (4W/4L). `spread` gives Punch's four losses to four different coins instead, so no coin lesson.
+   */
+  const punch = (spread = false) => {
+    const store = new Store(':memory:');
+    const base = Date.now() - 48 * H;
+    const t = (id: string, coin: string, symbol: string, pnlUsd: number, gtScore: number, i: number) =>
+      closedTrade(store, { id, coin, symbol, pnlUsd, gtScore, top10: 20, closedAt: base + i * H });
+    [0, 1, 2, 3].forEach((i) => t(`punch-${i}`, spread ? `P${i}` : 'PUNCHa', spread ? `P${i}` : 'Punch', -3, 90, i));
+    t('punch-clone', spread ? 'PX' : 'PUNCHb', spread ? 'PX' : 'PUNCH', -3, 70, 4);
+    [-1, -1, -1, -1, 2, 2].forEach((pnl, i) => t(`hi-${i}`, `HI${i}`, `HI${i}`, pnl, 90, 5 + i));
+    [-1, -1, -1, -1, 2, 2, 2, 2].forEach((pnl, i) => t(`lo-${i}`, `LO${i}`, `LO${i}`, pnl, 70, 11 + i));
+    return { store, trades: tradeRecords(store, Date.now()) };
+  };
+
+  it('no double counting: a coin with its own lesson teaches nothing more through a feature lesson', () => {
+    // Spread over four coins, Punch's losses make gt_score ≥ 80 an anti-pattern (2W/8L vs 32% overall).
+    const spread = mine(punch(true).trades, makeCfg(), Date.now());
+    expect(spread.find((l) => l.id === 'AP:gtScore')).toMatchObject({ predicate: { feature: 'gtScore', op: 'gte', value: 80 }, wins: 2, losses: 8 });
+    expect(spread.filter((l) => l.predicate.feature === 'candidateId')).toEqual([]);
+
+    // As one coin they are Punch's block lesson, and only that: the feature lesson was Punch counted twice.
+    const lessons = mine(punch().trades, makeCfg(), Date.now());
+    expect(lessons.find((l) => l.id.startsWith('AP:coin:Punch'))).toMatchObject({ severity: 'block', wins: 0, losses: 4 });
+    expect(lessons.find((l) => l.id === 'AP:gtScore')).toBeUndefined();
+    const features = lessons.filter((l) => l.predicate.feature !== 'candidateId');
+    expect(features.length).toBeGreaterThan(0);
+    for (const l of features) {
+      expect(l.tradeIds.some((id) => id.startsWith('punch'))).toBe(false); // the clone under another mint is Punch too
+      expect(l.baseline.winRate).toBeCloseTo(6 / 14, 4); // measured against the 14 trades left, not all 19
+    }
+  });
+
+  it('feature lessons need MIN_TRADES_TO_LEARN trades left once coin lessons take theirs', () => {
+    const store = new Store(':memory:');
+    const base = Date.now() - 48 * H;
+    // WSOL's four losses are its block; the five trades left are too few for any feature lesson.
+    [0, 1, 2, 3].forEach((i) => closedTrade(store, { id: `bad-${i}`, coin: MINT, symbol: 'WSOL', pnlUsd: -3, closedAt: base + i * H, top10: 40 }));
+    [-1, -1, -1, 2, 2].forEach((pnlUsd, i) => closedTrade(store, { id: `o${i}`, coin: `O${i}`, symbol: `O${i}`, pnlUsd, closedAt: base + (5 + i) * H, top10: i < 3 ? 45 : 10 }));
+    const lessons = mine(tradeRecords(store, Date.now()), makeCfg(), Date.now());
+    expect(lessons.map((l) => l.predicate.feature)).toEqual(['candidateId']);
+  });
+
+  it('universe cap: a feature lesson tagging more than 60% of the verified universe is dropped; under 10 candidates the cap is skipped', () => {
+    expect(MAX_UNIVERSE_COVERAGE).toBe(0.6);
+    expect(MIN_UNIVERSE).toBe(10);
+    const { trades } = punch(true);
+    const at = (gt: number): Features => ({ ...trades[0]!.features, candidateId: `spot:U${gt}`, gtScore: gt });
+    const universe = (hi: number, n: number) => ({ spot: Array.from({ length: n }, (_, i) => at(i < hi ? 95 : 50)) });
+    const ap = (u?: ReturnType<typeof universe>) => mine(trades, makeCfg(), Date.now(), u).find((l) => l.id === 'AP:gtScore');
+
+    expect(ap()).toBeDefined(); // no universe: no cap
+    expect(ap(universe(7, 10))).toBeUndefined(); // 70% of verified spot would be tagged: it means "don't trade spot"
+    expect(ap(universe(6, 10))).toMatchObject({ predicate: { feature: 'gtScore', op: 'gte', value: 80 } }); // 60% is allowed
+    expect(ap(universe(9, 9))).toBeDefined(); // 9 candidates are too few to judge coverage
+    // Coverage is per market: a stock universe never caps a spot lesson.
+    expect(mine(trades, makeCfg(), Date.now(), { stock: universe(10, 10).spot.map((f) => ({ ...f, kind: 'stock' as const })) }).find((l) => l.id === 'AP:gtScore')).toBeDefined();
+  });
+
+  it('coin block lessons survive both rules, even against a universe they cover entirely', () => {
+    const { trades } = punch();
+    const punchFeatures = trades.find((t) => t.id === 'punch-0')!.features;
+    const everywhere = { spot: Array.from({ length: 20 }, () => punchFeatures) }; // every candidate is Punch at gt_score 90
+    const lessons = mine(trades, makeCfg(), Date.now(), everywhere);
+    expect(lessons.find((l) => l.id.startsWith('AP:coin:Punch'))).toMatchObject({ severity: 'block', trades: 4 });
+    expect(lessons.find((l) => l.id === 'AP:gtScore')).toBeUndefined();
+    // Every feature lesson that survives tags at most 60% of that universe (here: none of it).
+    for (const l of lessons.filter((x) => x.predicate.feature !== 'candidateId')) expect(everywhere.spot.some((f) => lessonMatches(l, f))).toBe(false);
+  });
+
+  it('reflect caps against the market\'s candidates verified in the last 24h, read from the store', () => {
+    const verified = (updatedAt: number) => {
+      const { store } = punch(true);
+      for (let i = 0; i < 10; i++) {
+        store.upsertCandidate(cand({ id: `spot:V${i}`, mint: `V${i}`, symbol: `V${i}`, updatedAt, evidence: [{ endpoint: '/x', field: 'gt_score', value: 95 }] }));
+      }
+      store.upsertCandidate(cand({ id: 'spot:R', mint: 'R', symbol: 'R', status: 'rejected', evidence: [{ endpoint: '/x', field: 'gt_score', value: 50 }] }));
+      return reflect(store, makeCfg(), Date.now(), 'backfill').lessons.find((l) => l.id === 'AP:gtScore');
+    };
+    expect(verified(Date.now() - H)).toBeUndefined(); // all 10 recent verified candidates match: dropped
+    expect(verified(Date.now() - UNIVERSE_WINDOW_MS - H)).toBeDefined(); // verified too long ago: no universe, no cap
+  });
+
   it('mines each market from its own trades: every lesson names one market and cites only its trades', () => {
     const store = new Store(':memory:');
     const base = Date.now() - 48 * H;
@@ -229,7 +317,7 @@ describe('post-trade reflection', () => {
     const store = new Store(':memory:');
     const cfg = makeCfg();
     history(store);
-    // Two more concentrated losers, so WSOL holds no more than half the concentration losses (else it is WSOL's lesson).
+    // Two more concentrated losers, so concentration loses across coins other than WSOL (WSOL's own lesson keeps its trades out of feature lessons).
     [2, 3].forEach((i) => closedTrade(store, { id: `heavy-${i}`, coin: `HEAVY${i}`, symbol: `HV${i}`, pnlUsd: -1, closedAt: Date.now() - 40 * H + i * H, top10: 45 }));
     reflect(store, cfg, Date.now(), 'backfill');
     const ap = store.listLessons('active').find((l) => l.id === 'AP:top10Pct')!;
@@ -483,7 +571,7 @@ describe('trader memory in the prompt', () => {
   it('every tick carries the scorecard, lessons and per-candidate lesson tags; blocked coins are hidden', async () => {
     const { ctx, store, market } = setup();
     history(store);
-    // Two more concentrated losers, so WSOL holds no more than half the concentration pattern (else it is WSOL's lesson).
+    // Two more concentrated losers, so concentration loses across coins other than WSOL (WSOL's own lesson keeps its trades out of feature lessons).
     [2, 3].forEach((i) => closedTrade(store, { id: `heavy-${i}`, coin: `HEAVY${i}`, symbol: `HV${i}`, pnlUsd: -1, closedAt: Date.now() - 40 * H + i * H, top10: 45 }));
     reflect(store, ctx.cfg, Date.now(), 'backfill');
     store.upsertCandidate(cand()); // WSOL: blocked by its lesson
@@ -501,7 +589,7 @@ describe('trader memory in the prompt', () => {
     expect(payload.learning.scorecard).toMatchObject({ closedTrades: 14, winRate: 0.3571 });
     expect(payload.learning.antiPatterns.some((a) => a.id.startsWith('AP:coin:WSOL') && a.severity === 'block')).toBe(true);
     expect(payload.candidates.map((c) => c.id)).toEqual([`spot:${OTHER}`]); // WSOL hidden
-    expect(payload.learning.antiPatterns.find((a) => a.id === 'AP:top10Pct')?.severity).toBe('avoid'); // spans 5 coins, 1 win
+    expect(payload.learning.antiPatterns.find((a) => a.id === 'AP:top10Pct')?.severity).toBe('avoid'); // spans 6 coins, 1 win
     expect(payload.candidates[0]!.learned).toContain('AP:top10Pct'); // HOT matches the concentration anti-pattern
   });
 

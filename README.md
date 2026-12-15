@@ -3,70 +3,124 @@
 A small autonomous trading swarm for Solana, driven by CoinGecko API data.
 **Scouts propose, an LLM trader (HYDRA) decides, and a deterministic risk cage gates every entry.** Exits always run.
 
+**Data by [CoinGecko API](https://www.coingecko.com/en/api).**
+
 Built for the CoinGecko × Superteam **Long Tail** hackathon (Trading & Financial Markets track).
 
 > Paper trading by default. Paper fills are simulated at live Jupiter quotes and are not real trades.
 > An optional real-swap mode exists, off by default, capped per trade and per day.
 
-<!-- screenshots: docs/screenshot-*.png (added after the first live run) -->
-
 ## What it does
 
-```
-             ┌─────────── CoinGecko API (one client, one shared rate budget) ───────────┐
-             │                                                                            │
-  spot scout team ── discovery ─► candidates (new) ─► verify ─► candidates (verified/rejected)
-  Tokenized Stocks scout ──────────────────────────────────────► candidates (verified)
-  perps scout ─────────────────────────────────────────────────► candidates (verified)
-                                                                     │
-                                         HYDRA trader (LLM) ◄────────┘  proposes enter / exit / skip,
-                                                │                        citing the numbers it used
-                                                ▼
-                                    risk cage (plain code, no LLM) ── refuses with a stable reason code
-                                                │ allowed
-                                                ▼
-                       executor: paper (Jupiter quote fill) │ real (signed Jupiter swap, capped)
-                                                │
-                                   exit watcher: stop-loss / take-profit / time stop
-                                                │ closed trades
-                                                ▼
-                        self-learning: reflect winners vs losers ─► lessons + cooldowns
-                        (fed back to the trader every tick; can only make the cage stricter)
+```mermaid
+flowchart TD
+  CG["CoinGecko API (one client, one shared rate budget)"]
+  CG --> SPOT["Spot scout team: discovery + verify"]
+  CG --> STK["Tokenized Stocks scout"]
+  CG --> PRP["Perps scout (watch-only)"]
+  SPOT --> CAND["Candidates (verified / rejected)"]
+  STK --> CAND
+  PRP --> CAND
+  CAND --> TR["HYDRA trader (LLM): enter / exit / skip, citing numbers"]
+  TR --> CAGE["Risk cage (plain code, no LLM): refuses with a stable reason code"]
+  CAGE -->|"allowed"| EX["Executor: paper (Jupiter quote fill) or real (signed Jupiter swap, capped)"]
+  EX --> EXW["Exit watcher: stop-loss / take-profit / time stop"]
+  EXW -->|"closed trades"| LRN["Self-learning: lessons + cooldowns"]
+  LRN -->|"scorecard, lessons"| TR
+  LRN -->|"cooldown, learned_block (stricter only)"| CAGE
 ```
 
 | Unit | Job |
 |---|---|
-| **Spot scout team** | Two workers sharing one candidate stream. *Discovery* reads trending pools, new pools and the pool megafilter. *Verify* screens each coin: GT score, mint and freeze authority, holder concentration, honeypot flag, top holders, profitable top traders, recent buy/sell flow. |
-| **Tokenized Stocks scout** | Finds tokenized stocks on Solana, prices them on-chain and compares them with the underlying stock price (premium / discount). |
-| **Perps scout** | Funding rate, open interest change and basis from CoinGecko derivatives tickers. Perps are paper-only. |
-| **HYDRA trader** | Any OpenAI-compatible model. Sees verified candidates with their evidence, open positions and the rails; returns JSON decisions with reasons. Before each entry it checks the coin's **5-minute pool candles** (CoinGecko onchain OHLCV, last 2 h): distance from the recent high and low, last-3/6-candle momentum, upper-wick rejection and volume trend, so it does not chase a vertical move, buy into wick exhaustion or catch a falling knife. A new pool with few or no candles is marked as such, never guessed. Decisions without numbers in their reason are dropped. |
-| **Risk cage** | Deterministic checks: kill switch, daily loss halt, max positions, position size and cash, liquidity, GT score, staleness, Jupiter buy route, **price gap between the Jupiter quote and CoinGecko's on-chain price**, sell route and round-trip impact. **Spot chart rails** (no extra API call, they read the 5m candles the trader already pulled): `chart_unseen` (no blind buys: no chart read, fetch failed, under 6 candles, or no trade for 15 min), `chart_farm` (a bot-made staircase, at least +4% over 18+ candles, 60%+ green, no candle closing more than 0.75% red, or recent trades averaging under $10), `chart_dump` (25%+ under the 2h high, or 15%+ under it and still falling), `chart_bleed` (last 3 and 6 candles down, at most 2 of 6 green), `chart_distribution` (upper wicks 45%+ of the last 3 candles on fading volume, or 60%+). Every refusal is stored with its code. |
-| **Exit watcher** | Marks every open position from CoinGecko prices and closes on stop-loss, take-profit or time stop. Runs even when entries are blocked. |
-| **Self-learning** | After every closed trade (and every 30 min) it compares winners with losers on the entry numbers (GT score, top-10 holder share, buy/sell flow, h1 move, liquidity, the candle setup at entry, re-entry timing, prior losses on the coin) and stores up to `LEARNING_MAX_LESSONS` evidence-backed lessons in SQLite, each citing the trades behind it. The trader sees a scorecard, the lessons and anti-patterns every tick. Coins it just exited sit out a cooldown (30 min, 2 h after a loss, 6 h after two losses in a row), and coins matching a **block** lesson are refused by the cage with `cooldown` / `learned_block`. |
-| **Dashboard** | Everything shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`): equity curve, realized and marked P&L, wins and losses, active lessons and win-rate progression, spot / stocks / perps funnels, open and closed positions with Solscan links, every proposal next to its cage verdict, and CoinGecko call counts. Private by default (HTTP Basic, `DASHBOARD_PASSWORD`); `DASHBOARD_PUBLIC=true` opens it. |
+| **Spot scout team** | Two workers sharing one candidate stream. *Discovery* polls one lane per minute (see below). *Verify* screens each coin: GT score (liquidity-tiered, see below), mint and freeze authority, honeypot flag, top-10 holder share, and with a pro key also top holders, profitable top traders and recent buy/sell flow. |
+| **Tokenized Stocks scout** | Finds tokenized stocks on Solana, prices them on-chain and compares them with CoinGecko's tokenized market price and the underlying price (premium / discount). |
+| **Perps scout** | Watch-only and experimental: funding rate, open interest change and basis from CoinGecko `/derivatives`. See [Perps](#perps-watch-only). |
+| **HYDRA trader** | Any OpenAI-compatible model. Sees verified candidates with their evidence, open positions, the rails and its own learning record; returns JSON decisions with reasons. Before each entry it reads the coin's 5-minute pool candles (below). |
+| **Risk cage** | Deterministic checks: kill switch, daily loss halt, max positions, position size and cash, liquidity, GT score, staleness, chart rails, learning refusals, Jupiter buy route, **price gap between the Jupiter quote and CoinGecko's on-chain price**, sell route and round-trip impact. Every refusal is stored with its code. |
+| **Exit watcher** | Marks every open position from CoinGecko prices every 30 s and closes on stop-loss (−15%), take-profit (+30%) or time stop (240 min). Runs even when entries are blocked. |
+| **Self-learning** | Mines lessons from closed trades and enforces cooldowns, bounded by the cage (below). |
+| **Dashboard** | A separate, read-only, 1-hour-delayed view of the run (below). |
+
+### Spot discovery lanes
+
+Discovery polls one lane per tick (every 60 s), rotating. With a pro (Analyst) key:
+**trending pools 5m → Established Coins → new pools → trending pools 1h → megafilter**. A demo key skips the two megafilter lanes.
+
+| Lane | What it finds |
+|---|---|
+| Trending pools (5m, 1h) | Solana pools trending on CoinGecko onchain. |
+| New pools | New Solana pools, with pools under `MIN_LIQUIDITY_USD` ($25k) or with unknown liquidity dropped before they become candidates. |
+| Megafilter | Pools with at least $25k liquidity and $25k 24h volume and a good GT score, sorted by 6h trending. |
+| **Established Coins** | A megafilter lane for liquid, established Solana coins: liquidity ≥ `LIQUID_TIER_USD` ($250k), 24h volume ≥ $500k, pool at least 24 h old, FDV ≤ $300M, ≥ 2,000 transactions in 24 h, sorted by 24h transaction count. Everything it finds can qualify for the liquid GT tier. |
+
+Every lane skips mints the Tokenized Stocks scout already owns, so tokenized stocks are never re-proposed as spot coins.
+
+### Liquidity-tiered GT gate
+
+One function (`src/cage/gt.ts`, `gtFloor`) sets the GT-score floor for both the verify screen and the cage, so they never disagree.
+
+- Default floor: `MIN_GT_SCORE` = **50**.
+- Liquid tier: `MIN_GT_SCORE_LIQUID` = **40**, only when all three hold: liquidity ≥ `LIQUID_TIER_USD` ($250k), last-hour transactions ≥ `LIQUID_TIER_MIN_TX_H1` (100), and 24h volume ≥ `LIQUID_TIER_MIN_TURNOVER` (0.1) × liquidity.
+- Any missing number keeps the strict floor. The tier can only lower the floor; set at or above `MIN_GT_SCORE`, it changes nothing.
+
+### Pre-entry candles and chart rails
+
+Before the trader sees a spot or tokenized-stock candidate, it fetches **CoinGecko onchain 5m pool OHLCV** (24 candles, the last 2 h), at most once per candle per coin. The summary (distance from the 2h high and low, 3/6-candle momentum, green share, upper wicks, volume trend) is written onto the candidate as evidence, so the trader cites it, the cage reads it and learning mines it. A new pool with few or no candles is marked as such, never guessed.
+
+The cage then applies hard **spot chart rails** to those same candles (no extra API call), checked in this order:
+
+| Code | Refuses |
+|---|---|
+| `chart_unseen` | No blind buys: no chart read, candles older than 15 min, fewer than 6 candles, or no candle for 15+ min. |
+| `chart_farm` | A bot-made chart: a staircase (18+ candles, at least +4% off the 2h low, 60%+ green, no candle closing more than 0.75% red), or 50+ sampled recent trades averaging under $10. **Sticky:** once a coin is refused as `chart_farm`, it stays refused for the rest of the run, even if its chart later looks clean. |
+| `chart_dump` | 25%+ under the 2h high, or 15%+ under it with the last 3 and 6 candles still falling. |
+| `chart_bleed` | Last 3 and 6 candles both down, with at most 2 of the last 6 green. |
+| `chart_distribution` | Upper wicks averaging 45%+ of the last 3 candles' range on fading volume, or 60%+ on any volume. |
+
+### Cage-bounded self-learning
+
+After every closed trade (and every 30 min) the swarm compares winners with losers on their entry numbers (GT score, top-10 holder share, buy/sell flow, h1 move, liquidity, the candle setup at entry, re-entry timing, prior losses on the coin) and keeps up to `LEARNING_MAX_LESSONS` (8) lessons in SQLite, each citing the trades behind it. The trader sees a scorecard, the lessons and anti-patterns every tick. Bounds:
+
+- **Per market.** Lessons are mined separately for spot, tokenized stocks and perps, each against its own baseline. A lesson only applies to its own market.
+- **Coins counted by symbol**, so one token under several mints counts once.
+- **Win/loss dominance.** No single coin may hold more than half of a rule's wins or an anti-pattern's losses; such a pattern is dropped as that coin's lesson in disguise.
+- **No double counting.** Feature lessons are mined without the trades of coins that already have their own coin lesson.
+- **Not too broad.** A feature lesson that would tag more than 60% of the candidates verified in its market over the last 24 h is dropped (checked once a market has at least 10 such candidates).
+- **Blocks.** A feature pattern blocks only with 4+ trades, no wins and 3+ distinct coins; a coin blocks at a win rate of 20% or less over 4+ trades. The cage refuses a match with `learned_block`.
+- **Cooldowns.** A coin just exited sits out 30 min, 2 h after a loss, 6 h after two losses in a row (`cooldown`).
+- **Stricter only.** The learning gate runs after every rail and can only add a refusal; it never approves, resizes, or reads or changes a rail. A test over 80 random states checks this. `LEARNING_GATE=false` turns the gate off; lessons are still shown to the trader.
+
+### Trader guard
+
+Plain code checks every decision before the cage sees it:
+
+- A decision whose reason cites no numbers is dropped.
+- An exit whose own reason argues for holding (for example "keep the position open" or "thesis intact") is dropped and logged, never executed.
+
+### Dashboard
+
+`pnpm dashboard` runs the dashboard as its own process beside the swarm. It opens the swarm's database **read-only** and keeps its own price marks and API-call snapshots in `data/dashboard.db`.
+
+- Everything is shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`, default 60): equity curve, realized and marked P&L, wins and losses, active lessons and win-rate progression, spot / stocks / perps funnels, open and closed positions with Solscan and DexScreener links, every proposal next to its cage verdict, and CoinGecko call counts per endpoint.
+- **Private by default**: HTTP Basic with `DASHBOARD_USER` / `DASHBOARD_PASSWORD`. With no password and not public, it answers 401 to everyone. A signed-in owner of a private dashboard can switch to a live view.
+- `DASHBOARD_PUBLIC=true` opens it as a public showcase; the live view is then disabled for everyone.
 
 ## Run it
 
-Needs Node 22.13+ and pnpm.
+Requires Node.js >= 22.13 (uses the built-in `node:sqlite`) and pnpm.
 
 ```bash
 git clone https://github.com/needsmorergb/hydra-lite && cd hydra-lite
 pnpm install
 cp .env.example .env     # add COINGECKO_API_KEY and LLM_API_KEY
+pnpm test                # unit tests (no network, no keys)
 pnpm start               # swarm + dashboard at http://127.0.0.1:8787
+pnpm dashboard           # standalone read-only dashboard at http://127.0.0.1:8788, 1h delayed
+pnpm report              # capped 24h results -> data/reports/24h-report.md and .json
+pnpm report --backup     # also takes an online-safe SQLite backup into data/backups/
 ```
 
-The dashboard can also run as its own process beside a running swarm. It opens the swarm's database read-only and keeps its price marks and call snapshots in `data/dashboard.db`:
-
-```bash
-pnpm dashboard           # http://127.0.0.1:8788, 1h delayed
-```
-
-Set `DASHBOARD_PASSWORD` in `.env` (user `DASHBOARD_USER`, default `founder`). With no password and `DASHBOARD_PUBLIC` unset, it answers 401 to everyone.
-
-All settings are in `.env.example` and `src/config.ts`. State lives in one SQLite file (`data/hydra-lite.db`); delete it to start fresh.
-
-`pnpm test` runs the unit tests (no network, no keys).
+All settings are in `.env.example` and `src/config.ts`. State lives in one SQLite file (`data/hydra-lite.db`); open positions and history survive a restart. Delete it to start fresh.
 
 ## How CoinGecko API is used
 
@@ -75,28 +129,62 @@ CoinGecko is the only market-data source. Every call goes through one client (`s
 | Endpoint | Used by | For |
 |---|---|---|
 | `/onchain/networks/solana/trending_pools`, `/new_pools` | spot discovery | finding candidates |
-| `/onchain/pools/megafilter` | spot discovery | liquidity / volume / GT score pre-filter |
+| `/onchain/pools/megafilter` | spot discovery | megafilter and Established Coins lanes |
 | `/onchain/networks/solana/tokens/{mint}/info` | spot verify | GT score, mint/freeze authority, holder split, honeypot flag |
 | `/onchain/networks/solana/tokens/{mint}/top_holders`, `/top_traders` | spot verify | concentration, profitable wallets in the coin |
 | `/onchain/networks/solana/pools/{pool}/trades` | spot verify | recent buy/sell flow |
-| `/onchain/networks/solana/pools/{pool}/ohlcv/minute?aggregate=5&limit=24` | trader (pre-entry) | 5m candle structure for spot and stock candidates, at most once per candle per coin |
-| `/rwas/list`, `/rwas/{id}` | Tokenized Stocks scout | stock → Solana token address, underlying price |
-| `/derivatives` | perps scout, executor, exits | funding, open interest, basis, perp marks |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/minute?aggregate=5&limit=24` | trader (pre-entry) | 5m candle structure for spot and stock candidates, at most once per candle per coin; the cage's chart rails read the same rows |
+| `/rwas/list`, `/rwas/{id}` | Tokenized Stocks scout | stock → Solana token address |
+| `/onchain/networks/solana/tokens/multi/{mints}` | Tokenized Stocks scout | on-chain price, top pool, liquidity, volume |
+| `/rwas/markets` | Tokenized Stocks scout | tokenized market price |
+| `/derivatives` | perps scout, stocks scout, executor, exits | funding, open interest, basis, perp marks, underlying stock price |
+| `/derivatives/exchanges/list` | perps scout | which venues are Solana venues (once a day) |
 | `/onchain/simple/networks/solana/token_price/{mints}` | cage, exits | reference price for the price-gap check; position marks |
-| `/onchain/networks/solana/tokens/{mint}` | executor | token decimals |
+| `/onchain/networks/solana/tokens/{mint}` | executor, cage | token decimals |
 
 The dashboard shows each endpoint's call count for the day (as of its 1h-delayed watermark). Data by [CoinGecko API](https://www.coingecko.com/en/api).
 
 ## How Solana is used
 
-- Every candidate is a Solana token (mint address) or a perp on a Solana-ecosystem asset; every coin shown links its full mint to Solscan.
+- Every spot and stock candidate is a Solana token (mint address); every coin shown links its full mint to Solscan.
 - Paper fills are priced from **live Jupiter quotes** (USDC ⇄ token), and the cage refuses a buy with no sell route back to USDC.
 - With `REAL_TRADING=true`, cage-approved spot entries and exits are real Jupiter swaps signed by a local keypair: the transaction's fee payer must be our key and every instruction's program must be on an allowlist before it is signed. Caps: `REAL_MAX_TRADE_USD` (≤ $100) per trade, `REAL_DAILY_CAP_USD` per day. Use a fresh wallet holding only what you are willing to lose.
+
+## Perps (watch-only)
+
+Perps are experimental and paper-only; the cage refuses any perp in real mode. The perps scout reads CoinGecko `/derivatives` (funding, open interest, basis) for a fixed list of Solana-ecosystem coins and prefers a Solana venue when one lists the coin. Paper perps would fill at the `/derivatives` price, and paper perp P&L does not accrue funding.
+
+During the 24h run the scout surfaced one candidate (the SOL perp, with a low scout score and not on a Solana venue), and the trader never found an edge to enter: **0 perp trades**.
+
+## 24-Hour Paper Run & Disclosures
+
+- **Window:** 2026-12-14 06:06:29 UTC to 2026-12-15 06:06:29 UTC.
+- **Account:** $1,000 paper account. Paper only (`REAL_TRADING` off).
+- **Source:** every figure below comes from `pnpm report`, which caps everything at the 24h mark.
+
+| Metric | All trades | Excluding manual exits |
+|---|---|---|
+| Equity at 24h | _final numbers at 06:06 UTC_ | |
+| Realized P&L | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
+| Wins / losses | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
+| Win rate | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
+| Profit factor | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
+| Expectancy per trade | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
+| Max realized drawdown | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
+| Trades: spot / tokenized stocks / perps | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
+
+### Disclosures
+
+- **Manual exits.** 3 positions, all UGR spot, were closed by the operator and are tagged `manual_farm_cleanup`: two at 19:05 UTC (+$1.563, +$0.477) and one at 20:55 UTC (−$0.045), net +$1.995. They were closed by hand after the `chart_farm` rail showed UGR's chart matched a bot-made staircase. The report shows every result with and without them.
+- **Code changes and restarts.** The code was updated during the run, and the paper process restarted 6 times (17:05, 17:07, 18:40, 20:55, 21:21 and 21:36 UTC). Open positions and history persist in SQLite across restarts. The host was down from 20:45:58 to 20:55:05 UTC (about 9 min, no trading or exit checks in that gap). The full change history is in git.
+- **Paper fill assumptions.** Spot and stock fills are at the live Jupiter quote (USDC ⇄ token, which includes route price impact). No Solana network or priority fees and no execution slippage beyond the quote are charged. Perps fill at the CoinGecko `/derivatives` price with no funding. Real-mode code exists but was off.
+- **Small sample.** One 24h run and dozens of trades. It is not evidence of future performance.
 
 ## Safety notes
 
 - The LLM never holds keys and never sets rails; rails are env settings read by plain code.
-- Self-learning can only make entries stricter: it adds refusals (cooldowns, block lessons) after the rail checks and never reads or changes a rail, the daily loss halt or the program allowlist. A property test checks that learning never turns a refusal into an entry or changes a size. `LEARNING_GATE=false` turns the gate off; lessons are still shown to the trader.
+- Self-learning can only make entries stricter (see above). It never reads or changes a rail, the daily loss halt or the program allowlist.
+- Exits are never blocked by the kill switch, the daily loss halt or learning.
 - No key is ever committed: `.env` and keypair files are git-ignored.
 - This is experimental software, not financial advice.
 

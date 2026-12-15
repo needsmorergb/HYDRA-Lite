@@ -47,6 +47,9 @@ export interface HistoryFeatures {
 export type Features = EntryMetrics & HistoryFeatures & { candidateId: string; kind: AssetKind };
 export type NumericFeature = keyof EntryMetrics | keyof HistoryFeatures;
 
+/** Per market, the features of the candidates a lesson would act on (what the gate and prompt would match it against). */
+export type Universe = Partial<Record<AssetKind, Features[]>>;
+
 /** A machine-checkable condition, so a lesson can be tested against any candidate without the LLM. */
 export type Predicate =
   | { feature: NumericFeature; op: 'lt' | 'gte'; value: number }
