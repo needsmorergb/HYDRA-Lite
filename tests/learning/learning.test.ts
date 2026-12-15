@@ -71,7 +71,7 @@ function history(store: Store, base = Date.now() - 48 * H) {
 
 /** A tracked skip priced at 1, re-checked at +1 h and +2 h with these moves (plain object, as the tracker stores it). */
 function missedRow(o: { mint: string; symbol: string; skipAt: number; moves: [number, number]; stage?: MissedRunner['stage']; code?: string }): MissedRunner {
-  const checks = [60, 120].map((offsetMin, k) => ({ offsetMin, dueAt: o.skipAt + offsetMin * MIN, at: o.skipAt + offsetMin * MIN, price: 1 + o.moves[k]! / 100, movePct: o.moves[k]! }));
+  const checks = [60, 120].map((offsetMin, k) => ({ offsetMin, dueAt: o.skipAt + offsetMin * MIN, at: o.skipAt + offsetMin * MIN, price: 1 + o.moves[k]! / 100, movePct: o.moves[k]!, reserveUsd: 100_000 }));
   const maxMovePct = Math.max(...o.moves);
   return {
     id: `${o.mint}:${o.skipAt}`, candidateId: `spot:${o.mint}`, mint: o.mint, symbol: o.symbol, pool: null, stage: o.stage ?? 'trader', code: o.code ?? 'skip',
@@ -584,7 +584,8 @@ describe('cage invariant: learning only ever adds refusals', () => {
 describe('missed runners: hindsight only', () => {
   const NOW = Date.parse('2026-12-14T12:00:00Z');
   const rows = () => [
-    // A runner on the coin the lessons block (WSOL), a runner the cage refused, a dodged dump, and one older than 24 h.
+    // A sustained runner on the coin the lessons block (WSOL), a +30% pop the cage refused that faded to +20% (not a
+    // runner), a dodged dump, and one older than 24 h.
     missedRow({ mint: MINT, symbol: 'WSOL', skipAt: NOW - 5 * H, moves: [40, 90], stage: 'trader', code: 'skip' }),
     missedRow({ mint: OTHER, symbol: 'HOT', skipAt: NOW - 4 * H, moves: [30, 20], stage: 'cage', code: 'learned_block' }),
     missedRow({ mint: 'DUMP1', symbol: 'DUMP', skipAt: NOW - 3 * H, moves: [-30, -50], stage: 'verify', code: 'low_liquidity' }),
@@ -597,18 +598,15 @@ describe('missed runners: hindsight only', () => {
     history(store, NOW - 48 * H);
     for (const r of rows()) store.saveMissedRunner(r);
     const run = reflect(store, cfg, NOW, 'backfill');
-    expect(run.missedRunners).toMatchObject({ tracked: 3, checked: 3, runners: 2, dodged: 1 });
-    expect(run.missedRunners!.top.map((x) => x.symbol)).toEqual(['WSOL', 'HOT']); // OLD is outside the 24 h window
+    expect(run.missedRunners).toMatchObject({ tracked: 3, checked: 3, runners: 1, dodged: 1, neutral: 1, badData: 0 });
+    expect(run.missedRunners!.top.map((x) => x.symbol)).toEqual(['WSOL']); // OLD is outside the 24 h window
     expect(store.lastLearningRun()!.missedRunners).toEqual(run.missedRunners);
 
     const mem = traderMemory(store, cfg, [], NOW);
     expect(mem.learning.missedRunners).toEqual({
-      checked: 3, runners: 2, dodged: 1,
-      byReason: run.missedRunners!.byReason.slice(0, 3),
-      top: [
-        { symbol: 'WSOL', stage: 'trader', code: 'skip', maxMovePct: 90 },
-        { symbol: 'HOT', stage: 'cage', code: 'learned_block', maxMovePct: 30 },
-      ],
+      checked: 3, runners: 1, dodged: 1, badData: 0,
+      byReason: run.missedRunners!.byReason.slice(0, 3).map(({ badData: _, ...g }) => g),
+      top: [{ symbol: 'WSOL', stage: 'trader', code: 'skip', heldPct: 90 }],
     });
   });
 

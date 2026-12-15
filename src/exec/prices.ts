@@ -6,21 +6,33 @@ import { getPerpTickers } from '../scouts/derivatives.js';
 
 const CHUNK = 30;
 
+type ByMint = Record<string, string | number | null>;
 interface TokenPriceResp {
-  data?: { attributes?: { token_prices?: Record<string, string | number | null> } };
+  data?: { attributes?: { token_prices?: ByMint; total_reserve_in_usd?: ByMint } };
 }
 
-/** Batch USD prices for Solana mints. Missing/unparseable mints are simply absent from the map. */
-export async function tokenPrices(ctx: Ctx, mints: string[], lane: Lane): Promise<Map<string, number>> {
+const num = (v: string | number | null | undefined) => (typeof v === 'string' ? Number(v) : v);
+
+/**
+ * Batch USD prices for Solana mints. Missing/unparseable mints are simply absent from the map. Pass `reserves` to
+ * also read each token's pool reserve in USD in the same call (`include_total_reserve_in_usd`); it is filled in place.
+ */
+export async function tokenPrices(ctx: Ctx, mints: string[], lane: Lane, opts: { reserves?: Map<string, number> } = {}): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const uniq = [...new Set(mints)];
+  const params = opts.reserves ? { include_total_reserve_in_usd: 'true' } : {};
   for (let i = 0; i < uniq.length; i += CHUNK) {
     const chunk = uniq.slice(i, i + CHUNK);
-    const res = await ctx.cg.get<TokenPriceResp>(`/onchain/simple/networks/solana/token_price/${chunk.join(',')}`, {}, lane);
+    const res = await ctx.cg.get<TokenPriceResp>(`/onchain/simple/networks/solana/token_price/${chunk.join(',')}`, params, lane);
     const prices = res.data?.attributes?.token_prices ?? {};
     for (const [k, v] of Object.entries(prices)) {
-      const n = typeof v === 'string' ? Number(v) : v;
+      const n = num(v);
       if (typeof n === 'number' && Number.isFinite(n) && n > 0) out.set(k, n);
+    }
+    if (!opts.reserves) continue;
+    for (const [k, v] of Object.entries(res.data?.attributes?.total_reserve_in_usd ?? {})) {
+      const n = num(v);
+      if (typeof n === 'number' && Number.isFinite(n) && n >= 0) opts.reserves.set(k, n);
     }
   }
   return out;

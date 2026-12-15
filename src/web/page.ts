@@ -231,7 +231,7 @@ html::-webkit-scrollbar-track{background:var(--bg)}
 .step p{margin:0;font-size:14px;color:var(--mute)}
 table{width:100%;border-collapse:collapse;font-size:13px}td{padding:8px 0;border-top:1px solid var(--line-soft)}td.n{text-align:right}
 /* missed runners: the shared table look, with headers and column gaps */
-.mrwrap{overflow-x:auto}.mr th{font:600 10px/14px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--mute);text-align:left;padding:0 14px 8px 0;white-space:nowrap}.mr th.n{text-align:right}
+.mrwrap{overflow-x:auto}.mrh{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:18px 0 8px;font-size:13px;font-weight:500}.mr th{font:600 10px/14px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--mute);text-align:left;padding:0 14px 8px 0;white-space:nowrap}.mr th.n{text-align:right}
 .mr td{padding:8px 14px 8px 0;vertical-align:top}.mr td:last-child,.mr th:last-child{padding-right:0}.mr .tok{margin-top:0}.mr td.mrtok{min-width:300px}.mr .ev{max-width:300px}.mr .r1{flex-wrap:nowrap}
 details.sec>summary{cursor:pointer;list-style:none}details.sec>summary::-webkit-details-marker{display:none}
 details.sec>summary h2::after{content:"+";margin-left:auto;font-size:16px;letter-spacing:0;color:var(--acc)}details.sec[open]>summary h2::after{content:"−"}
@@ -315,7 +315,7 @@ background:linear-gradient(180deg,var(--s3),var(--s1)) padding-box,linear-gradie
   <section class="card c7" aria-labelledby="h-closed"><h2 id="h-closed">Closed trades <b id="closedcount"></b></h2><div class="rows scroll" id="closed" tabindex="0" aria-label="Closed trades"></div></section>
   <section class="card c5 api" aria-labelledby="h-api"><h2 id="h-api">CoinGecko API calls <b id="apitotal"></b></h2><div class="scroll" id="api" tabindex="0" aria-label="CoinGecko API calls by endpoint"></div></section>
 
-  <section class="card c12" id="missedsec" aria-labelledby="h-missed"><h2 id="h-missed">Missed Runners &amp; Why Skipped <b id="missedline"></b></h2><div id="missed"></div></section>
+  <section class="card c12" id="missedsec" aria-labelledby="h-missed"><h2 id="h-missed">Missed Runners &amp; Dodged Dumps <b id="missedline"></b></h2><div id="missed"></div></section>
 
   <section class="card c12" id="learn" aria-labelledby="h-learn"><h2 id="h-learn">Self-learning <b id="learnline"></b></h2>
     <div class="hero"><div><div class="kpis" id="learnkpis"></div><p class="mute" style="font-size:13px;margin:12px 0 0">After every closed trade the agent compares winners with losers and writes evidence-cited lessons. Lessons can only make it more selective: they hide or refuse entries, never raise size, positions or loss limits.</p></div>
@@ -554,20 +554,25 @@ function render(){const s=S,a=s.account,L=s.lanes;const tot=k=>L.spot[k]+L.stock
 // Missed runners: hindsight on the spot coins the swarm said no to. Every number comes from the payload (cut at the watermark).
 const offs=m=>m%60===0?'+'+m/60+'h':'+'+m+'m';
 const moveCell=c=>!c||c.at==null?'<span class="faint" title="not taken by the watermark">–</span>':c.price==null?'<span class="mute" title="check taken, CoinGecko had no price">missed</span>':'<span class="num '+cls(c.movePct)+'">'+pct(c.movePct)+'</span>';
-function missed(m){const o=m.offsetsMin,last=o[o.length-1],P=m.runnerPct;
+const usdK=v=>v==null?'—':'$'+(v>=1e6?(v/1e6).toFixed(1)+'M':v>=1e3?(v/1e3).toFixed(1)+'k':v.toFixed(0));
+const BAD={implausible_move:'implausible jump',stale_price:'frozen price',thin_liquidity:'drained / thin pool',liquidity_unknown:'no liquidity read'};
+function missed(m){const o=m.offsetsMin,last=o[o.length-1],P=m.runnerPct,L=offs(last);
   $('missedline').textContent=m.checked?int(m.checked)+' checked skips · last '+m.windowHours+'h':'';
-  const note='<p class="faint" style="font-size:12px;margin:12px 0 0">Hindsight only: never loosens a cage rail. Moves are sampled at '+o.map(offs).join('/')+' from CoinGecko onchain prices.</p>';
+  const note='<p class="faint" style="font-size:12px;margin:12px 0 0">Hindsight only: never loosens a cage rail. Moves are sampled at '+o.map(offs).join('/')+' from CoinGecko onchain prices. A missed runner must still be up '+P+'%+ at '+L+', never down '+P+'% on the way, with a pool of at least '+usdK(m.minLiquidityUsd)+' at '+L+'; any jump over +'+int(m.maxPlausiblePct)+'% or a frozen price is bad data, not a runner.</p>';
   if(!m.checked){$('missed').innerHTML=empty(m.tracked?'Skips are being tracked; no '+offs(o[0])+' check before the watermark yet.':'Tracking starts after the next swarm restart; no checks yet.')+note;return}
-  const head='<p style="margin:0 0 12px;font-size:14px"><b class="num">'+int(m.runners)+'</b> of <b class="num">'+int(m.checked)+'</b> checked skips ran ≥ +'+P+'% within '+(last%60===0?last/60+' h':last+' min')+'; <b class="num">'+int(m.dodged)+'</b> dodged a ≥ '+P+'% drop</p>';
-  const reasons='<div class="mrwrap scroll" tabindex="0" aria-label="Skips by reason"><table class="mr"><thead><tr><th>Stage</th><th>Code</th><th class="n">Checked</th><th class="n">Runners</th><th class="n">Dodged</th></tr></thead><tbody>'+
-    m.byReason.map(g=>'<tr><td>'+esc(g.stage)+'</td><td><span class="mono">'+esc(g.code)+'</span>'+(codeLabel(g.code)?' <span class="mute">'+esc(codeLabel(g.code))+'</span>':'')+'</td><td class="n num">'+int(g.checked)+'</td><td class="n num">'+int(g.runners)+'</td><td class="n num">'+int(g.dodged)+'</td></tr>').join('')+'</tbody></table></div>';
-  const rows=m.rows.length?'<div class="mrwrap scroll" style="margin-top:16px" tabindex="0" aria-label="Missed runners by token"><table class="mr"><thead><tr><th>Token</th><th>Contract</th><th>Why skipped</th><th>Skipped</th>'+o.map(x=>'<th class="n">'+offs(x)+'</th>').join('')+'<th></th></tr></thead><tbody>'+
-    m.rows.map(r=>'<tr><td><div class="r1">'+av(r.symbol,r.mint)+'<span class="sym">'+esc(r.symbol)+'</span></div></td><td class="mrtok">'+tok(r.mint,r.symbol)+'</td>'+
+  const bd=Object.entries(m.badDataBy||{}).filter(([,n])=>n).map(([k,n])=>int(n)+' '+esc(BAD[k]||k)).join(', ');
+  const head='<p style="margin:0 0 12px;font-size:14px">Of <b class="num">'+int(m.checked)+'</b> checked skips: <b class="num up">'+int(m.runners)+'</b> missed runner'+(m.runners===1?'':'s')+' (held ≥ +'+P+'% at '+L+') · <b class="num down">'+int(m.dodged)+'</b> dodged dump'+(m.dodged===1?'':'s')+' (fell ≥ '+P+'%: good skips) · <b class="num">'+int(m.badData)+'</b> bad data excluded'+(bd?' <span class="mute">('+bd+')</span>':'')+' · <b class="num">'+int(m.neutral)+'</b> flat or faded'+(m.pending?' · <b class="num">'+int(m.pending)+'</b> awaiting '+L:'')+'</p>';
+  const reasons='<div class="mrwrap scroll" tabindex="0" aria-label="Skips by reason"><table class="mr"><thead><tr><th>Stage</th><th>Code</th><th class="n">Checked</th><th class="n">Runners</th><th class="n">Dodged</th><th class="n">Bad data</th></tr></thead><tbody>'+
+    m.byReason.map(g=>'<tr><td>'+esc(g.stage)+'</td><td><span class="mono">'+esc(g.code)+'</span>'+(codeLabel(g.code)?' <span class="mute">'+esc(codeLabel(g.code))+'</span>':'')+'</td><td class="n num">'+int(g.checked)+'</td><td class="n num">'+int(g.runners)+'</td><td class="n num">'+int(g.dodged)+'</td><td class="n num">'+int(g.badData)+'</td></tr>').join('')+'</tbody></table></div>';
+  const lastOf=r=>r.checks.find(c=>c.offsetMin===last);
+  const table=(rows,label,extraHead,extra)=>'<div class="mrwrap scroll" tabindex="0" aria-label="'+label+'"><table class="mr"><thead><tr><th>Token</th><th>Contract</th><th>Why skipped</th><th>Skipped</th>'+o.map(x=>'<th class="n">'+offs(x)+'</th>').join('')+'<th class="n">'+extraHead+'</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr><td><div class="r1">'+av(r.symbol,r.mint)+'<span class="sym">'+esc(r.symbol)+'</span></div></td><td class="mrtok">'+tok(r.mint,r.symbol)+'</td>'+
       '<td><span class="chip">'+esc(String(r.stage).toUpperCase())+'</span> <span class="chip k">'+esc(r.code)+'</span>'+(r.detail?'<div class="ev"><div title="'+esc(r.detail)+'">'+esc(r.detail)+'</div></div>':'')+'</td>'+
-      '<td class="mono" style="white-space:nowrap">'+time(r.skipAt,S.asOf)+'</td>'+o.map(x=>'<td class="n">'+moveCell(r.checks.find(c=>c.offsetMin===x))+'</td>').join('')+
-      '<td>'+(r.isRunner?'<span class="chip ok">Runner</span>':r.minMovePct!=null&&r.minMovePct<=-P?'<span class="chip no">Dodged</span>':'')+'</td></tr>').join('')+'</tbody></table></div>':'';
+      '<td class="mono" style="white-space:nowrap">'+time(r.skipAt,S.asOf)+'</td>'+o.map(x=>'<td class="n">'+moveCell(r.checks.find(c=>c.offsetMin===x))+'</td>').join('')+'<td class="n">'+extra(r)+'</td></tr>').join('')+'</tbody></table></div>';
+  const runners='<h3 class="mrh" id="h-runners"><span class="chip ok">Missed Runners</span> <span class="mute">sustained winners we skipped</span></h3>'+(m.runnerRows.length?table(m.runnerRows,'Missed runners: sustained winners',L+' pool',r=>'<span class="num">'+usdK(lastOf(r)?.reserveUsd)+'</span>'):empty('No sustained runner in this window: every skipped coin that spiked either dumped, faded by '+L+', or traded on a pool too thin to trust.'));
+  const dodged='<h3 class="mrh" id="h-dodged"><span class="chip no">Dodged Dumps · Good Skips</span> <span class="mute">fell '+P+'%+ after we said no</span></h3>'+(m.dodgedRows.length?table(m.dodgedRows,'Dodged dumps: good skips','Worst',r=>'<span class="num down">'+pct(r.minMovePct)+'</span>'):empty('No skipped coin fell '+P+'%+ in this window.'));
   const box=$('missed'),at=[...box.querySelectorAll('.scroll')].map(e=>e.scrollTop);
-  box.innerHTML=head+reasons+rows+note;box.querySelectorAll('.scroll').forEach((e,i)=>{e.scrollTop=at[i]||0})}
+  box.innerHTML=head+reasons+runners+dodged+note;box.querySelectorAll('.scroll').forEach((e,i)=>{e.scrollTop=at[i]||0})}
 
 const SEV={block:['no','BLOCK'],avoid:['sl','AVOID'],prefer:['ok','PREFER']};
 function learning(g){const sc=g.scorecard,P=g.progression,last=P.at(-1);

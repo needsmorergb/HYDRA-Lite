@@ -400,7 +400,8 @@ export function reflect(store: Store, cfg: LearningCfg, now: number, trigger: Le
     added,
     retired,
     cooldownReplay: cooldownReplay(trades, cfg),
-    // Read after mining and never passed to it: lessons are the same with or without missed-runner rows.
+    // Read after mining and never passed to it: lessons are the same with or without missed-runner rows. Runners in it
+    // are sustained, liquid winners only; dumps and bad prints are counted apart and never as runners.
     missedRunners: missedRunnerSummary(store, now - MISSED_RUNNER_WINDOW_MS, now, 5),
   };
   store.addLearningRun(run);

@@ -169,7 +169,7 @@ describe('missed runners', () => {
   function missed(o: { mint: string; symbol: string; skipAt: number; moves: [number, number]; stage?: MissedRunner['stage']; code?: string; takenAt?: [number, number] }): MissedRunner {
     const checks = [60, 120].map((offsetMin, k) => {
       const dueAt = o.skipAt + offsetMin * MIN;
-      return { offsetMin, dueAt, at: o.takenAt?.[k] ?? dueAt, price: 1 + o.moves[k]! / 100, movePct: o.moves[k]! };
+      return { offsetMin, dueAt, at: o.takenAt?.[k] ?? dueAt, price: 1 + o.moves[k]! / 100, movePct: o.moves[k]!, reserveUsd: 100_000 };
     });
     const maxMovePct = Math.max(...o.moves);
     return {
@@ -192,8 +192,8 @@ describe('missed runners', () => {
     const r = report(store, T0 + 30 * H);
     expect(r.missedRunners).toMatchObject({ tracked: 3, checked: 3, runners: 1, dodged: 1, runnerPct: 25, trackerFirstAt: T0 + 2 * H });
     expect(r.missedRunners.top.map((x) => x.symbol)).toEqual(['RUNA']);
-    expect(r.missedRunners.byReason).toContainEqual({ stage: 'trader', code: 'skip', checked: 1, runners: 0, dodged: 0 });
-    expect(r.missedRunners.byReason).toContainEqual({ stage: 'verify', code: 'low_liquidity', checked: 1, runners: 0, dodged: 1 });
+    expect(r.missedRunners.byReason).toContainEqual({ stage: 'trader', code: 'skip', checked: 1, runners: 0, dodged: 0, badData: 0 });
+    expect(r.missedRunners.byReason).toContainEqual({ stage: 'verify', code: 'low_liquidity', checked: 1, runners: 0, dodged: 1, badData: 0 });
 
     const md = renderMarkdown(r);
     expect(md).toContain('## Missed runners');

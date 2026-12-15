@@ -99,17 +99,24 @@ Plain code checks every decision before the cage sees it:
 
 ### Missed-runner tracker
 
-Every spot coin the swarm said no to (rejected by verify, skipped by the trader or refused by the cage) is tracked once per coin per 2 h. Right after the skip, the tracker reads its CoinGecko onchain price, then again about 1 h and 2 h later. A coin that rose 25% or more at a check is a **missed runner**; one that fell 25% or more counts as a **dodged** drop. Results live in SQLite (`missed_runners`) with the stage, reason code and detail that caused the skip.
+Every spot coin the swarm said no to (rejected by verify, skipped by the trader or refused by the cage) is tracked once per coin per 2 h. Right after the skip, the tracker reads its CoinGecko onchain price, then again about 1 h and 2 h later. Each row gets exactly one outcome:
+
+- **Missed runner**: a sustained winner. Both checks priced, still up 25% or more at +2h, never down 25% at a check, a pool reserve of at least $25k at +2h (read with the price via `include_total_reserve_in_usd`), a price that actually moved between checks, and no check above +1,000%.
+- **Dodged dump** (a good skip): down 25% or more at any check, including a pump that dumped afterwards.
+- **Bad data**: a move that cannot be trusted (a jump over +1,000%, a frozen price, a drained or thin pool, no reserve read). Counted, never listed and never a runner.
+- **Flat or faded**, **awaiting +2h**, **unpriced** and **entered** cover the rest.
+
+Results live in SQLite (`missed_runners`) with the stage, reason code and detail that caused the skip. Every reader re-classifies rows with the same function, so a rule change applies to old rows too.
 
 - **Lowest priority on the rate budget.** Re-checks batch up to 30 mints per `token_price` call on their own lane, behind exits, cage, candles, discovery, stocks and perps. They are skipped entirely while any other call waits. At most 90 mints are priced per minute.
 - **Honest sampling.** The move is measured from the price read at skip time, at the +1h and +2h checks only (not a candle high). A check that cannot be taken within 15 min of its due time is recorded as missed, never filled in late. A coin the swarm entered anyway is not counted.
-- **Hindsight, not a rule.** The summary (runners, dodged drops, which skip reasons caused them) goes into each learning run, the trader's memory, `pnpm report` and the dashboard. The cage and the learning gate never read it; a test pins that verdicts are identical with or without missed-runner data.
+- **Hindsight, not a rule.** The summary (runners, dodged dumps, bad data, which skip reasons caused them) goes into each learning run, the trader's memory, `pnpm report` and the dashboard. The cage and the learning gate never read it; a test pins that verdicts are identical with or without missed-runner data. Tests also pin that a dump, a pump-and-dump, a drained pool, an implausible jump, a thin pool and a frozen price are never classified as missed runners, and that the trader's memory only ever names sustained runners.
 
 ### Dashboard
 
 `pnpm dashboard` runs the dashboard as its own process beside the swarm. It opens the swarm's database **read-only** and keeps its own price marks and API-call snapshots in `data/dashboard.db`.
 
-- Everything is shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`, default 60): equity curve, realized and marked P&L, wins and losses, active lessons and win-rate progression, spot / stocks / perps funnels, open and closed positions with Solscan and DexScreener links, missed runners and why they were skipped, every proposal next to its cage verdict, and CoinGecko call counts per endpoint.
+- Everything is shown **1 hour delayed** (`DASHBOARD_DELAY_MIN`, default 60): equity curve, realized and marked P&L, wins and losses, active lessons and win-rate progression, spot / stocks / perps funnels, open and closed positions with Solscan and DexScreener links, missed runners and dodged dumps as separate tables (with why each was skipped), every proposal next to its cage verdict, and CoinGecko call counts per endpoint.
 - **Private by default**: HTTP Basic with `DASHBOARD_USER` / `DASHBOARD_PASSWORD`. With no password and not public, it answers 401 to everyone. A signed-in owner of a private dashboard can switch to a live view.
 - `DASHBOARD_PUBLIC=true` opens it as a public showcase; the live view is then disabled for everyone.
 

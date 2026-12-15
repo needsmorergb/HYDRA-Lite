@@ -1,5 +1,6 @@
 import type { Store } from '../db.js';
 import type { Candidate } from '../types.js';
+import { MISSED_RUNNER_RULE } from './counterfactual.js';
 import { cooldownFor, featuresFor, lessonMatches } from './features.js';
 import { blockingLesson, farmFlag } from './gate.js';
 import type { LearningCfg } from './types.js';
@@ -25,7 +26,8 @@ export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candida
     if (cd || (cfg.LEARNING_GATE && (farmFlag(store, c) || blockingLesson(hit, c, closed, now)))) hidden.add(c.id);
   }
   const sc = run?.scorecard;
-  const mr = run?.missedRunners;
+  // A summary built under an older runner rule (which counted dumps and bad prints as runners) is dropped, not shown.
+  const mr = run?.missedRunners?.rule === MISSED_RUNNER_RULE ? run.missedRunners : undefined;
   const learning = {
     reflectedAt: run ? new Date(run.at).toISOString() : null,
     scorecard: sc
@@ -40,11 +42,16 @@ export function traderMemory(store: Store, cfg: LearningCfg, candidates: Candida
     cooldowns: candidates
       .filter((c) => cooling.has(c.id))
       .map((c) => ({ candidateId: c.id, symbol: c.symbol, minutesLeft: cooling.get(c.id)!.minutesLeft, rule: cooling.get(c.id)!.rule })),
-    // Hindsight from the last run, for calibration only: nothing above (hidden, tags, cooldowns) reads it.
+    // Hindsight from the last run, for calibration only: nothing above (hidden, tags, cooldowns) reads it. Runners are
+    // sustained, liquid winners only; dodged dumps and bad prints are separate counts and never listed as runners.
     missedRunners: mr
       ? {
-          checked: mr.checked, runners: mr.runners, dodged: mr.dodged, byReason: mr.byReason.slice(0, 3),
-          top: mr.top.slice(0, 3).map(({ symbol, stage, code, maxMovePct }) => ({ symbol, stage, code, maxMovePct })),
+          checked: mr.checked, runners: mr.runners, dodged: mr.dodged, badData: mr.badData,
+          byReason: mr.byReason.slice(0, 3).map(({ stage, code, checked, runners, dodged }) => ({ stage, code, checked, runners, dodged })),
+          top: mr.top
+            .filter((x) => x.outcome === 'missed_runner')
+            .slice(0, 3)
+            .map(({ symbol, stage, code, finalMovePct }) => ({ symbol, stage, code, heldPct: finalMovePct })),
         }
       : null,
   };

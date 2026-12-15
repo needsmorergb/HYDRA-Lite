@@ -630,7 +630,8 @@ export function renderMarkdown(r: Report): string {
   } else {
     out.push(
       `${mr.tracked} skipped spot coin(s) tracked from a base price, ${mr.checked} re-priced at 1 h / 2 h by the cutoff: ` +
-        `${mr.runners} runner(s) (up ${mr.runnerPct}%+ at a check), ${mr.dodged} dodged (down ${mr.runnerPct}%+).` +
+        `${mr.runners} missed runner(s) (still up ${mr.runnerPct}%+ at 2 h, no ${mr.runnerPct}% drop, pool at or above the liquidity floor), ` +
+        `${mr.dodged} dodged dump(s) (down ${mr.runnerPct}%+ at a check), ${mr.badData ?? 0} excluded as bad data (drained pool, implausible or frozen price).` +
         (mr.trackerFirstAt != null && mr.trackerFirstAt > r.window.start ? ` The tracker started ${t(mr.trackerFirstAt)}; skips before it are not counted.` : '') +
         ' Hindsight only: the cage, lessons and cooldowns never read it.\n',
     );
@@ -639,8 +640,8 @@ export function renderMarkdown(r: Report): string {
     out.push(
       mr.top.length
         ? table(
-            ['Symbol', 'Mint', 'Stage / code', 'Skipped (UTC)', 'Max move'],
-            mr.top.map((x) => [x.symbol, `\`${x.mint}\``, `${x.stage} / \`${x.code}\``, t(x.skipAt), `+${(x.maxMovePct ?? 0).toFixed(1)}%`]),
+            ['Symbol', 'Mint', 'Stage / code', 'Skipped (UTC)', 'Held at 2 h'],
+            mr.top.map((x) => [x.symbol, `\`${x.mint}\``, `${x.stage} / \`${x.code}\``, t(x.skipAt), `+${(x.finalMovePct ?? x.maxMovePct ?? 0).toFixed(1)}%`]),
             'llllr',
           )
         : 'No runner among them.',

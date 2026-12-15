@@ -16,6 +16,8 @@ export const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 export interface Market {
   /** Reference price CoinGecko reports for MINT. */
   cgPrice: number | null;
+  /** Pool reserve in USD CoinGecko reports for MINT when asked (`include_total_reserve_in_usd`). */
+  cgReserveUsd: number | null;
   /** Price Jupiter quotes execute at (USD per token). */
   jupPrice: number;
   /** Fraction lost on the sell leg (liquidity impact). */
@@ -34,7 +36,7 @@ export interface Market {
 }
 
 export function newMarket(): Market {
-  return { cgPrice: 1, jupPrice: 1, sellLoss: 0, buyRoute: true, sellRoute: true, decimals: 6, perpPrice: 100, llmContent: null, llmCalls: 0, llmBody: null, swapTx: null, ohlcv: null };
+  return { cgPrice: 1, cgReserveUsd: 100_000, jupPrice: 1, sellLoss: 0, buyRoute: true, sellRoute: true, decimals: 6, perpPrice: 100, llmContent: null, llmCalls: 0, llmBody: null, swapTx: null, ohlcv: null };
 }
 
 export function makeFetch(m: Market): typeof fetch {
@@ -44,7 +46,8 @@ export function makeFetch(m: Market): typeof fetch {
     const path = url.pathname;
     if (url.host.includes('coingecko.com')) {
       if (path.includes('/onchain/simple/networks/solana/token_price/')) {
-        return json({ data: { attributes: { token_prices: m.cgPrice === null ? {} : { [MINT]: String(m.cgPrice) } } } });
+        const reserve = url.searchParams.get('include_total_reserve_in_usd') === 'true' && m.cgReserveUsd !== null ? { total_reserve_in_usd: { [MINT]: String(m.cgReserveUsd) } } : {};
+        return json({ data: { attributes: { token_prices: m.cgPrice === null ? {} : { [MINT]: String(m.cgPrice) }, ...reserve } } });
       }
       if (/\/onchain\/networks\/solana\/pools\/[^/]+\/ohlcv\//.test(path)) return m.ohlcv === null ? json({}, 404) : json(m.ohlcv);
       if (path.includes('/onchain/networks/solana/tokens/')) return json({ data: { attributes: { decimals: m.decimals } } });
