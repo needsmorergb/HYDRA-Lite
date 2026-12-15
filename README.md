@@ -172,14 +172,21 @@ During the 24h run the scout surfaced one candidate (the SOL perp, with a low sc
 
 | Metric | All trades | Excluding manual exits |
 |---|---|---|
-| Equity at 24h | _final numbers at 06:06 UTC_ | |
-| Realized P&L | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
-| Wins / losses | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
-| Win rate | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
-| Profit factor | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
-| Expectancy per trade | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
-| Max realized drawdown | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
-| Trades: spot / tokenized stocks / perps | _final numbers at 06:06 UTC_ | _final numbers at 06:06 UTC_ |
+| Equity at 24h | **$1,006.62 (+0.66%)** | $1,004.63 (+0.46%) |
+| Realized P&L | +$6.63 | +$4.64 |
+| Wins / losses | 16 / 28 (44 closed) | 14 / 27 (41 closed) |
+| Win rate | 36.4% | 34.2% |
+| Profit factor | 1.27 | 1.19 |
+| Expectancy per trade | +$0.151 | +$0.113 |
+| Max realized drawdown | $9.84 (0.98%) | $9.84 (0.98%) |
+| Closed trades: spot / tokenized stocks / perps | 37 / 7 / 0 | 34 / 7 / 0 |
+
+- **At the 24h mark:** cash $927.63, five positions open at a $79 cost (four spot, one tokenized stock, NVDAx) with −$0.01 unrealized at the dashboard marks. Positions still open at the cutoff are valued, not closed.
+- **By market (realized):** spot +$7.42 (12W / 25L), tokenized stocks −$0.78 (4W / 3L), perps watch-only.
+- **By exit:** take-profit 2 of 2 won (+$12.19), time-stop 4 of 4 won (+$4.01), stop-loss 0 of 2 (−$5.66), trader-chosen exits 8 of 33 won (−$5.90).
+- **Cage:** 96 proposals, 49 entries and 33 exits allowed, 14 refused (`chart_farm` 4, `max_positions` 4, `chart_bleed` 3, `stale_candidate` 2, `already_open` 1).
+- **CoinGecko:** 27,230 API calls in the window, the only market-data source (Jupiter quotes are used for paper fills only).
+- The missed-runner tracker was added after the window and went live at the post-run restart, so it has no data in this run.
 
 ### Disclosures
 
