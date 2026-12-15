@@ -191,15 +191,20 @@ h2 b{color:var(--text);font:500 12.5px/16px var(--mono);letter-spacing:.01em;tex
 /* Bounded panels: long lists scroll inside their card, so the page stays short. */
 .scroll{max-height:360px;overflow-y:auto;overscroll-behavior:contain}
 .rows.scroll{margin:0 -12px;padding:0 12px}
+/* Compact pair (open positions, latest decisions): sized to content, short scroll box, tighter rows and controls. */
+.tight{align-self:start;padding:16px 20px}.tight h2{margin-bottom:8px;padding-bottom:10px}
+.tight .scroll{max-height:270px}.tight .row{padding:8px 12px}.tight .r1 .sym{font-size:14px}
+.tight .r2{font-size:12px;margin-top:2px;gap:2px 12px}.tight .tok{margin-top:6px;gap:4px 6px}
+.tight .tok .btn{min-height:26px;padding:2px 9px;font-size:11.5px}.tight .ca{padding:2px 7px;font-size:11.5px}.tight .why{margin-top:4px}
 .scroll thead th{position:sticky;top:0;z-index:1;padding-top:8px;background:#0c0f19;box-shadow:inset 0 -1px 0 var(--line)}
-/* Scrollbars as the HYDRA site draws them: obsidian track, muted thumb, accent glow on hover.
+/* Scrollbars in the HYDRA theme: obsidian track, muted thumb, emerald glow on hover.
    Blink drops ::-webkit-scrollbar once scrollbar-color is set, so the standard pair is only for browsers without it. */
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
 html::-webkit-scrollbar-track{background:var(--bg)}
 ::-webkit-scrollbar-thumb{background:rgba(150,170,255,.16);border:2px solid transparent;border-radius:8px;background-clip:padding-box}
-::-webkit-scrollbar-thumb:hover{background-color:var(--acc);border-width:1px;box-shadow:0 0 10px rgba(75,161,228,.6)}
-::-webkit-scrollbar-thumb:active{background-color:var(--acchi)}
+::-webkit-scrollbar-thumb:hover{background-color:rgba(0,255,157,.55);border-width:1px;box-shadow:0 0 10px rgba(0,255,157,.45)}
+::-webkit-scrollbar-thumb:active{background-color:var(--gain)}
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:rgba(150,170,255,.22) transparent}html{scrollbar-color:rgba(150,170,255,.22) var(--bg)}}
 /* token identity: full CA, copy, DexScreener, Solscan */
 .tok{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px}
@@ -250,7 +255,7 @@ background:linear-gradient(180deg,var(--s3),var(--s1)) padding-box,linear-gradie
 @media (max-width:1023px){.c7,.c5,.c4,.c8{grid-column:span 12}.hero,.pitch,.foot .in{grid-template-columns:1fr}.pitch{align-items:start}}
 @media (min-width:640px) and (max-width:1023px){.lanes3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}
 @media (max-width:599px){:root{--gut:14px}.bar{position:relative}.top{min-height:56px}.mark{width:28px;height:28px}.sub{font-size:9.5px;letter-spacing:.08em}
-.credit{order:3}.run{width:100%}.prog{flex:1;width:auto}main{gap:12px}.card{padding:16px}.scroll{max-height:320px}.rows.scroll{margin:0 -8px;padding:0 8px}.herocard{padding:16px}.pitch{padding-top:16px}.pitch .lead{font-size:15px;line-height:23px}
+.credit{order:3}.run{width:100%}.prog{flex:1;width:auto}main{gap:12px}.card{padding:16px}.scroll{max-height:320px}.rows.scroll{margin:0 -8px;padding:0 8px}.tight{padding:14px 16px}.tight .scroll{max-height:260px}.tight .row{padding:8px}.herocard{padding:16px}.pitch{padding-top:16px}.pitch .lead{font-size:15px;line-height:23px}
 .eq{font-size:40px;line-height:46px}.delta{vertical-align:8px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.steps{grid-template-columns:1fr}.row{margin:0 -8px;padding:10px 8px}
 .fr{grid-template-columns:96px 1fr 52px}.wm{display:none}.hide-s{display:none}.foot .in{padding-top:32px}.cgcard .cgname{font-size:18px}}
 @media (min-width:600px){.kpis.statrow{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -302,8 +307,8 @@ background:linear-gradient(180deg,var(--s3),var(--s1)) padding-box,linear-gradie
 
   <section class="card c12" id="doh" aria-labelledby="h-doh"></section>
 
-  <section class="card c7" aria-labelledby="h-open"><h2 id="h-open">Open positions <b id="opencount"></b></h2><div class="rows scroll" id="open" tabindex="0" aria-label="Open positions"></div></section>
-  <section class="card c5" aria-labelledby="h-dec"><h2 id="h-dec">Latest decisions <b id="deccount"></b></h2><div class="rows scroll" id="decisions" tabindex="0" aria-label="Latest decisions"></div></section>
+  <section class="card c7 tight" aria-labelledby="h-open"><h2 id="h-open">Open positions <b id="opencount"></b></h2><div class="rows scroll" id="open" tabindex="0" aria-label="Open positions"></div></section>
+  <section class="card c5 tight" aria-labelledby="h-dec"><h2 id="h-dec">Latest decisions <b id="deccount"></b></h2><div class="rows scroll" id="decisions" tabindex="0" aria-label="Latest decisions"></div></section>
 
   <section class="c12 lanes3" id="lanes" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px"></section>
 

@@ -112,6 +112,11 @@ describe('dashboard: bounded scroll panels', () => {
     }
     expect(PUBLIC).toContain('.scroll{max-height:360px;overflow-y:auto;overscroll-behavior:contain}');
     expect(PUBLIC).toContain('.scroll{max-height:320px}');
+    // Open positions and latest decisions are the compact pair: shorter box, sized to their content.
+    expect(PUBLIC).toMatch(/<section class="card c7 tight" aria-labelledby="h-open">/);
+    expect(PUBLIC).toMatch(/<section class="card c5 tight" aria-labelledby="h-dec">/);
+    expect(PUBLIC).toContain('.tight .scroll{max-height:270px}');
+    expect(PUBLIC).toContain('.tight .scroll{max-height:260px}');
     expect(PUBLIC).toMatch(/\.scroll thead th\{position:sticky;top:0;/);
     // Nothing hides rows behind a "show more" button any more.
     expect(PUBLIC).not.toContain('data-more');
@@ -121,7 +126,7 @@ describe('dashboard: bounded scroll panels', () => {
   it('themed scrollbars: webkit pseudo-elements, and the standard thin pair only where webkit is missing', () => {
     expect(PUBLIC).toContain('::-webkit-scrollbar{width:8px;height:8px}');
     expect(PUBLIC).toMatch(/::-webkit-scrollbar-thumb\{background:rgba\(150,170,255,\.16\);[^}]*border-radius:8px/);
-    expect(PUBLIC).toMatch(/::-webkit-scrollbar-thumb:hover\{[^}]*box-shadow:0 0 10px rgba\(75,161,228,\.6\)\}/);
+    expect(PUBLIC).toMatch(/::-webkit-scrollbar-thumb:hover\{[^}]*box-shadow:0 0 10px rgba\(0,255,157,\.45\)\}/);
     expect(PUBLIC).toMatch(/@supports not selector\(::-webkit-scrollbar\)\{\*\{scrollbar-width:thin;scrollbar-color:[^}]+\}/);
     // Blink ignores the webkit styling once scrollbar-color applies, so it must never be set unconditionally.
     expect(PUBLIC.replace(/\/\*.*?\*\//gs, '').replace(/@supports not selector\(::-webkit-scrollbar\)\{.*?\}\}/s, '')).not.toMatch(/scrollbar-(color|width)/);
