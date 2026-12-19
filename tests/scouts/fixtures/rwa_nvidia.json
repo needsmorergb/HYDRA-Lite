@@ -1,0 +1,16 @@
+{
+ "id": "nvidia",
+ "symbol": "nvda",
+ "name": "NVIDIA",
+ "asset_type": "stock",
+ "tokens": [
+  {
+   "id": "nvidia-xstock",
+   "symbol": "nvdax",
+   "name": "NVIDIA xStock",
+   "platforms": {
+    "solana": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKzUmNuEhc"
+   }
+  }
+ ]
+}

@@ -1,0 +1,14 @@
+[
+ {
+  "id": "tesla",
+  "symbol": "TSLA",
+  "name": "Tesla",
+  "asset_type": "stock"
+ },
+ {
+  "id": "nvidia",
+  "symbol": "NVDA",
+  "name": "NVIDIA",
+  "asset_type": "stock"
+ }
+]

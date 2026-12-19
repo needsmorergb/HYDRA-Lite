@@ -1,0 +1,20 @@
+[
+ {
+  "id": "tesla",
+  "symbol": "tsla",
+  "name": "Tesla",
+  "asset_type": "stock",
+  "tokenized_market_data": {
+   "current_price": 400.0
+  }
+ },
+ {
+  "id": "nvidia",
+  "symbol": "nvda",
+  "name": "NVIDIA",
+  "asset_type": "stock",
+  "tokenized_market_data": {
+   "current_price": 150.0
+  }
+ }
+]
